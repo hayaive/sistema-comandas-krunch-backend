@@ -2,6 +2,7 @@ import type {
   Cartelera,
   ConfigNegocio,
   PlatoTv,
+  ResultadoReinicio,
 } from '../domain/configuracion';
 
 export abstract class ConfiguracionRepository {
@@ -25,4 +26,10 @@ export abstract class ConfiguracionRepository {
   abstract pedidosVivos(): Promise<
     { numeroDia: number; estado: 'cocina' | 'cobrar' }[]
   >;
+  /**
+   * Reinicio de datos de prueba: borra platos, pedidos, pagos y jornadas
+   * (cierres) en una transacción. Conserva categorías, usuarios, roles,
+   * métodos de pago, configuración, cartelera (secciones) y tasa.
+   */
+  abstract reiniciarDatosPrueba(): Promise<ResultadoReinicio>;
 }

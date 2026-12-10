@@ -71,3 +71,11 @@ export function validarSecciones(secciones: SeccionCartelera[]): string[] {
   }
   return [...vistos];
 }
+
+/** Conteos de lo borrado al reiniciar los datos de prueba. */
+export interface ResultadoReinicio {
+  platos: number;
+  pedidos: number;
+  pagos: number;
+  jornadas: number;
+}

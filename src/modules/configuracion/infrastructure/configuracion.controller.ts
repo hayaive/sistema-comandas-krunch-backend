@@ -1,11 +1,15 @@
-import { Body, Controller, Get, Patch, Put } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   Public,
   RequirePermissions,
 } from '../../auth/infrastructure/decorators';
 import { ConfiguracionService } from '../application/configuracion.service';
-import { ActualizarNegocioDto, GuardarCarteleraDto } from './configuracion.dto';
+import {
+  ActualizarNegocioDto,
+  GuardarCarteleraDto,
+  ReiniciarDto,
+} from './configuracion.dto';
 
 @ApiTags('configuración')
 @Controller()
@@ -35,6 +39,17 @@ export class ConfiguracionController {
   @Put('cartelera')
   guardarCartelera(@Body() dto: GuardarCarteleraDto) {
     return this.config.guardarCartelera(dto);
+  }
+
+  /**
+   * Reinicio de datos de prueba (pedido de Elis, 2026-12-10): borra platos,
+   * ventas y cierres; deja categorías, usuarios y configuración. Exige el
+   * permiso «usuarios» y la confirmación escrita REINICIAR.
+   */
+  @RequirePermissions('usuarios')
+  @Post('sistema/reiniciar')
+  reiniciar(@Body() _dto: ReiniciarDto) {
+    return this.config.reiniciarDatosPrueba();
   }
 
   /** Pantalla TV del local: pública, sin login. */

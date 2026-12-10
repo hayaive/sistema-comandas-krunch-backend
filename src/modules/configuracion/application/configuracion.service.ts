@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   type Cartelera,
   type ConfigNegocio,
+  type ResultadoReinicio,
   validarSecciones,
   type VistaTv,
 } from '../domain/configuracion';
@@ -10,6 +11,11 @@ import { ConfiguracionRepository } from './configuracion.repository';
 @Injectable()
 export class ConfiguracionService {
   constructor(private readonly repo: ConfiguracionRepository) {}
+
+  /** Borra platos, ventas y cierres de prueba; deja categorías y el resto. */
+  reiniciarDatosPrueba(): Promise<ResultadoReinicio> {
+    return this.repo.reiniciarDatosPrueba();
+  }
 
   negocio(): Promise<ConfigNegocio> {
     return this.repo.negocio();
