@@ -10,6 +10,9 @@ export class CategoriaEntity {
 
   @Column({ type: 'int' })
   orden: number;
+
+  @Column({ type: 'text', nullable: true })
+  icono: string | null;
 }
 
 /* numeric llega como number gracias al parser global de database/pg-types.ts. */

@@ -112,7 +112,8 @@ create index sesiones_usuario_creado_idx on sesiones (usuario_id, creado_el desc
 create table categorias (
   id      uuid primary key default gen_random_uuid(),
   nombre  text not null check (btrim(nombre) <> ''),
-  orden   int  not null default 0
+  orden   int  not null default 0,
+  icono   text check (icono ~ '^[a-z0-9-]{1,40}$')
 );
 create unique index categorias_nombre_uq on categorias (lower(nombre));
 

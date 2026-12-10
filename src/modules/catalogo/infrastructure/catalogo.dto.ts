@@ -8,6 +8,7 @@ import {
   IsUUID,
   Length,
   Max,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -18,6 +19,8 @@ import {
 } from '../../../shared/infrastructure/http/transforms';
 
 const PRECIO = { maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false };
+/* Clave de la librería de iconos 3D del frontend; null = sin icono. */
+const ICONO = /^[a-z0-9-]{1,40}$/;
 const PRECIO_MAX = 99_999_999.99; // numeric(10,2)
 
 export class CrearCategoriaDto {
@@ -30,6 +33,11 @@ export class CrearCategoriaDto {
   @IsOptional()
   @IsInt()
   orden: number = 0;
+
+  @IsOptional()
+  @IsString()
+  @Matches(ICONO)
+  icono: string | null = null;
 }
 
 export class ActualizarCategoriaDto {
@@ -43,6 +51,11 @@ export class ActualizarCategoriaDto {
   @IsOptional()
   @IsInt()
   orden?: number;
+
+  @IsOptional()
+  @IsString()
+  @Matches(ICONO)
+  icono?: string | null;
 }
 
 export class CrearPlatoDto {
