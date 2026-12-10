@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.5.1] - 2026-12-10
+### Corregido
+- El reinicio de datos de prueba dejaba el sistema sin jornada abierta («No hay una jornada abierta» al vender): ahora inserta la jornada n.º 1 abierta en la misma transacción, como el seed inicial.
+
 ## [1.5.0] - 2026-12-10
 ### Añadido
 - Pago mixto (pedido de Elis): `POST /pedidos/:id/cobro` acepta `{ pagos: [{ metodoId, montoUsd }] }` (2–6 partes que suman el total exacto; cada parte guarda su tasa y monto en Bs) además del cobro simple `{ metodoId }`. Devuelve la lista de pagos. Migración `1765800000000-PagoMixto` retira el UNIQUE de `pagos.pedido_id` (**exige `npm run migration:run` al desplegar**).
