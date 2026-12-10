@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -141,4 +142,17 @@ export class ListarPlatosDto extends PageQueryDto {
   @ToBoolean()
   @IsBoolean()
   enTv?: boolean;
+}
+
+/** Foto subida desde el equipo: el frontend la reduce a máx. 900 px y la
+    manda en base64 (sin el prefijo data:). Tope ~525 KB de imagen. */
+export class SubirFotoPlatoDto {
+  @IsIn(['image/jpeg', 'image/png', 'image/webp'])
+  tipo: 'image/jpeg' | 'image/png' | 'image/webp';
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(700_000)
+  @Matches(/^[A-Za-z0-9+/=]+$/)
+  datos: string;
 }

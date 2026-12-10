@@ -128,6 +128,15 @@ create table platos (
   orden         int not null default 0,
   creado_el     timestamptz not null default now()
 );
+
+-- Foto subida del plato (bytes reducidos a máx. 900 px por el frontend);
+-- platos.foto_url apunta a /platos/:id/foto?v=… cuando hay foto subida.
+create table plato_fotos (
+  plato_id       uuid primary key references platos(id) on delete cascade,
+  tipo           text not null check (tipo in ('image/jpeg','image/png','image/webp')),
+  datos          bytea not null,
+  actualizado_el timestamptz not null default now()
+);
 -- Menú por categoría en orden; también evita seq scan en el RESTRICT de categorias.
 create index platos_categoria_orden_idx on platos (categoria_id, orden);
 

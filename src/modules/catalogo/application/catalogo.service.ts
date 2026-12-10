@@ -4,6 +4,7 @@ import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import type {
   Categoria,
   FiltroPlatos,
+  FotoPlato,
   NuevaCategoria,
   NuevoPlato,
   Plato,
@@ -74,5 +75,22 @@ export class CatalogoService {
 
   private async exigirCategoria(id: string): Promise<void> {
     encontrado(await this.repo.existeCategoria(id), 'La categoría no existe');
+  }
+  async guardarFotoPlato(id: string, foto: FotoPlato): Promise<Plato> {
+    return encontrado(
+      await this.repo.guardarFotoPlato(id, foto),
+      'Plato no encontrado',
+    );
+  }
+
+  async borrarFotoPlato(id: string): Promise<Plato> {
+    return encontrado(
+      await this.repo.borrarFotoPlato(id),
+      'Plato no encontrado',
+    );
+  }
+
+  async fotoPlato(id: string): Promise<FotoPlato> {
+    return encontrado(await this.repo.fotoPlato(id), 'Foto no encontrada');
   }
 }
