@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.3.1] - 2026-12-10
+### Corregido
+- `POST /sistema/reiniciar` fallaba con «los pagos no se modifican: se anula el pedido»: los triggers de inmutabilidad de `pagos` y de jornadas cerradas bloquean el DELETE. Ahora usa `TRUNCATE ... CASCADE` (no dispara triggers por fila; solo alcanza también `pedido_items` y `cartelera_items`).
+
 ## [1.3.0] - 2026-12-10
 ### Añadido
 - `POST /sistema/reiniciar` (permiso «usuarios», confirmación escrita `REINICIAR`): borra platos, pedidos, pagos y jornadas/cierres de prueba en una transacción y devuelve los conteos. Conserva categorías (con su icono), usuarios, roles, métodos de pago, configuración, secciones de cartelera y tasa.

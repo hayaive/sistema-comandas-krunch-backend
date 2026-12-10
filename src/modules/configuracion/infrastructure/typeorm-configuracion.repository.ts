@@ -144,12 +144,13 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
         jornadas: await contar('jornadas'),
         platos: await contar('platos'),
       };
-      /* Orden por llaves foráneas: pagos y pedidos restringen a jornadas;
-         pedido_items y cartelera_items caen en cascada. */
-      await tx.query('delete from pagos');
-      await tx.query('delete from pedidos');
-      await tx.query('delete from jornadas');
-      await tx.query('delete from platos');
+      /* TRUNCATE y no DELETE: los triggers de inmutabilidad
+         (trg_pagos_inmutables, trg_jornada_cerrada_inmutable) bloquean el
+         DELETE fila a fila, pero no disparan en TRUNCATE. El CASCADE solo
+         alcanza pedido_items y cartelera_items; categorías no se tocan. */
+      await tx.query(
+        'truncate pagos, pedidos, jornadas, platos cascade',
+      );
       return resultado;
     });
   }
