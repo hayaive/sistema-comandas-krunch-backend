@@ -2,6 +2,8 @@ export interface Categoria {
   id: string;
   nombre: string;
   orden: number;
+  /** Clave del icono 3D de la librería del frontend (ej. «pepito»); null = foto del primer plato. */
+  icono: string | null;
 }
 
 export interface Plato {
