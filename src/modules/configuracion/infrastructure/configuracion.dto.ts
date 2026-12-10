@@ -86,3 +86,9 @@ export class GuardarCarteleraDto {
   @Type(() => SeccionCarteleraDto)
   secciones: SeccionCarteleraDto[];
 }
+
+/** Confirmación escrita del reinicio de datos de prueba. */
+export class ReiniciarDto {
+  @IsIn(['REINICIAR'])
+  confirmar: string;
+}

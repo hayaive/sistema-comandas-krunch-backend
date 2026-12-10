@@ -7,6 +7,7 @@ import type {
   Cartelera,
   ConfigNegocio,
   PlatoTv,
+  ResultadoReinicio,
 } from '../domain/configuracion';
 import { ConfiguracionEntity } from './configuracion.entity';
 
@@ -130,5 +131,26 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
       `SELECT numero_dia AS "numeroDia", estado FROM pedidos
         WHERE estado IN ('cocina','cobrar') ORDER BY creado_el`,
     );
+  }
+  async reiniciarDatosPrueba(): Promise<ResultadoReinicio> {
+    return this.db.transaction(async (tx) => {
+      const contar = async (tabla: string): Promise<number> => {
+        const [fila] = await tx.query(`select count(*)::int as n from ${tabla}`);
+        return (fila as { n: number }).n;
+      };
+      const resultado: ResultadoReinicio = {
+        pagos: await contar('pagos'),
+        pedidos: await contar('pedidos'),
+        jornadas: await contar('jornadas'),
+        platos: await contar('platos'),
+      };
+      /* Orden por llaves foráneas: pagos y pedidos restringen a jornadas;
+         pedido_items y cartelera_items caen en cascada. */
+      await tx.query('delete from pagos');
+      await tx.query('delete from pedidos');
+      await tx.query('delete from jornadas');
+      await tx.query('delete from platos');
+      return resultado;
+    });
   }
 }
