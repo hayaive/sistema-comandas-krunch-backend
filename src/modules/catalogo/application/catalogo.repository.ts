@@ -2,6 +2,7 @@ import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import type {
   Categoria,
   FiltroPlatos,
+  FotoPlato,
   NuevaCategoria,
   NuevoPlato,
   Plato,
@@ -30,4 +31,10 @@ export abstract class CatalogoRepository {
   ): Promise<Plato | null>;
   /** Los items vendidos conservan nombre y precio (plato_id queda en NULL). */
   abstract borrarPlato(id: string): Promise<boolean>;
+
+  /** Guarda la foto subida y apunta foto_url a /platos/:id/foto?v=…; null si el plato no existe. */
+  abstract guardarFotoPlato(id: string, foto: FotoPlato): Promise<Plato | null>;
+  /** Quita la foto subida (foto_url queda vacía); null si el plato no existe. */
+  abstract borrarFotoPlato(id: string): Promise<Plato | null>;
+  abstract fotoPlato(id: string): Promise<FotoPlato | null>;
 }

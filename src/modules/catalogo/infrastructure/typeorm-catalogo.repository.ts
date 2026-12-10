@@ -10,6 +10,7 @@ import { CatalogoRepository } from '../application/catalogo.repository';
 import type {
   Categoria,
   FiltroPlatos,
+  FotoPlato,
   NuevaCategoria,
   NuevoPlato,
   Plato,
@@ -21,7 +22,7 @@ export class TypeormCatalogoRepository extends CatalogoRepository {
   private readonly categorias: Repository<CategoriaEntity>;
   private readonly platos: Repository<PlatoEntity>;
 
-  constructor(db: DataSource) {
+  constructor(private readonly db: DataSource) {
     super();
     this.categorias = db.getRepository(CategoriaEntity);
     this.platos = db.getRepository(PlatoEntity);
@@ -92,5 +93,44 @@ export class TypeormCatalogoRepository extends CatalogoRepository {
 
   async borrarPlato(id: string): Promise<boolean> {
     return ((await this.platos.delete({ id })).affected ?? 0) > 0;
+  }
+  async guardarFotoPlato(id: string, foto: FotoPlato): Promise<Plato | null> {
+    const plato = await this.platos.findOneBy({ id });
+    if (!plato) return null;
+    const version = Date.now();
+    await this.db.transaction(async (tx) => {
+      await tx.query(
+        `insert into plato_fotos (plato_id, tipo, datos, actualizado_el)
+         values ($1, $2, $3, now())
+         on conflict (plato_id) do update
+           set tipo = excluded.tipo, datos = excluded.datos, actualizado_el = now()`,
+        [id, foto.tipo, foto.datos],
+      );
+      await tx.query('update platos set foto_url = $2 where id = $1', [
+        id,
+        `/platos/${id}/foto?v=${version}`,
+      ]);
+    });
+    return this.platos.findOneBy({ id });
+  }
+
+  async borrarFotoPlato(id: string): Promise<Plato | null> {
+    const plato = await this.platos.findOneBy({ id });
+    if (!plato) return null;
+    await this.db.transaction(async (tx) => {
+      await tx.query('delete from plato_fotos where plato_id = $1', [id]);
+      await tx.query("update platos set foto_url = '' where id = $1", [id]);
+    });
+    return this.platos.findOneBy({ id });
+  }
+
+  async fotoPlato(id: string): Promise<FotoPlato | null> {
+    const [fila] = await this.db.query(
+      'select tipo, datos from plato_fotos where plato_id = $1',
+      [id],
+    );
+    return fila
+      ? { tipo: fila.tipo as FotoPlato['tipo'], datos: fila.datos as Buffer }
+      : null;
   }
 }

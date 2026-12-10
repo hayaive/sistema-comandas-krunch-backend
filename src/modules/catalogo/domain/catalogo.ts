@@ -27,3 +27,9 @@ export interface FiltroPlatos {
   disponible?: boolean;
   enTv?: boolean;
 }
+
+/** Foto subida del plato: bytes ya reducidos por el frontend (máx. 900 px). */
+export interface FotoPlato {
+  tipo: 'image/jpeg' | 'image/png' | 'image/webp';
+  datos: Buffer;
+}
