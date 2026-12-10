@@ -256,8 +256,8 @@ create index pedido_items_pedido_idx on pedido_items (pedido_id);
 
 create table pagos (
   id              uuid primary key default gen_random_uuid(),
-  -- UNIQUE: un método por pedido en v1 (§15.3) y freno al doble cobro.
-  pedido_id       uuid not null unique references pedidos(id) on delete restrict,
+  -- Pago mixto: una fila por parte; el freno al doble cobro es el estado del pedido.
+  pedido_id       uuid not null references pedidos(id) on delete restrict,
   metodo_id       uuid not null references metodos_pago(id) on delete restrict,
   monto_usd       numeric(10,2) not null check (monto_usd >= 0),
   monto_bs        numeric(14,2) check (monto_bs >= 0),  -- solo métodos en Bs
@@ -265,6 +265,8 @@ create table pagos (
   cobrado_por_id  uuid not null references usuarios(id) on delete restrict,
   creado_el       timestamptz not null default now()
 );
+
+create index pagos_pedido_idx on pagos (pedido_id);
 
 create trigger trg_pago_jornada_abierta
   before insert on pagos

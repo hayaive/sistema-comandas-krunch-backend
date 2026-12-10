@@ -8,7 +8,18 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { IsOptional, IsUUID } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsNumber,
+  IsOptional,
+  IsUUID,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { PageQueryDto } from '../../../shared/infrastructure/http/page-query.dto';
 import {
   CurrentUser,
@@ -17,9 +28,30 @@ import {
 } from '../../auth/infrastructure/decorators';
 import { PagosService } from '../application/pagos.service';
 
-export class CobrarDto {
+export class ParteCobroDto {
   @IsUUID()
   metodoId: string;
+
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(99_999_999.99)
+  montoUsd: number;
+}
+
+export class CobrarDto {
+  /** Cobro simple: un método por el total. */
+  @IsOptional()
+  @IsUUID()
+  metodoId?: string;
+
+  /** Pago mixto: partes por método que suman el total exacto. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(2)
+  @ArrayMaxSize(6)
+  @ValidateNested({ each: true })
+  @Type(() => ParteCobroDto)
+  pagos?: ParteCobroDto[];
 }
 
 export class ListarPagosDto extends PageQueryDto {
@@ -41,7 +73,11 @@ export class PagosController {
     @Body() dto: CobrarDto,
     @CurrentUser() sesion: SesionActual,
   ) {
-    return this.pagos.cobrar(pedidoId, dto.metodoId, sesion.usuarioId);
+    return this.pagos.cobrar(
+      pedidoId,
+      dto.pagos ?? (dto.metodoId ? [{ metodoId: dto.metodoId }] : []),
+      sesion.usuarioId,
+    );
   }
 
   /** Cobros de la jornada (pedidos «pagado»). */

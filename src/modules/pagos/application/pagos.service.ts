@@ -1,28 +1,47 @@
 import { Injectable } from '@nestjs/common';
-import { ConflictError, NotFoundError } from '../../../shared/domain/errors';
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+} from '../../../shared/domain/errors';
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import { calcularPago, type PagoVista } from '../domain/pago';
-import { PagosRepository } from './pagos.repository';
+import { PagosRepository, type MetodoCobro } from './pagos.repository';
+
+/** Una parte del cobro. Sin montoUsd = el total completo (cobro simple). */
+export interface ParteCobro {
+  metodoId: string;
+  montoUsd?: number;
+}
 
 @Injectable()
 export class PagosService {
   constructor(private readonly repo: PagosRepository) {}
 
   /**
-   * Un solo método por pedido (§15.3) y solo desde «cobrar» (flujo cocina → cobrar → pagado).
-   * El pago guarda la tasa vigente de ese instante y su monto en Bs, congelados.
+   * Cobro simple (una parte sin monto = total) o mixto (varias partes cuyos
+   * montos suman el total exacto). Solo desde «cobrar» (cocina → cobrar →
+   * pagado). Cada pago guarda la tasa vigente de ese instante y su monto en
+   * Bs, congelados; el desglose del cierre suma por método.
    */
   async cobrar(
     pedidoId: string,
-    metodoId: string,
+    partes: ParteCobro[],
     usuarioId: string,
-  ): Promise<PagoVista> {
-    const metodo = await this.repo.metodo(metodoId);
-    if (!metodo) throw new NotFoundError('Método de pago no encontrado');
-    if (!metodo.activo)
-      throw new ConflictError(`El método «${metodo.nombre}» está desactivado`);
+  ): Promise<PagoVista[]> {
+    if (partes.length === 0)
+      throw new InvalidInputError('El cobro necesita al menos un método');
+    const metodos = new Map<string, MetodoCobro>();
+    for (const parte of partes) {
+      if (metodos.has(parte.metodoId)) continue;
+      const metodo = await this.repo.metodo(parte.metodoId);
+      if (!metodo) throw new NotFoundError('Método de pago no encontrado');
+      if (!metodo.activo)
+        throw new ConflictError(`El método «${metodo.nombre}» está desactivado`);
+      metodos.set(parte.metodoId, metodo);
+    }
 
-    const pagoId = await this.repo.transaccionCobro(async (tx) => {
+    const pagoIds = await this.repo.transaccionCobro(async (tx) => {
       const pedido = await tx.marcarPagado(pedidoId);
       if (!pedido) {
         const estado = await tx.estadoDe(pedidoId);
@@ -32,15 +51,33 @@ export class PagosService {
           { estado },
         );
       }
+      const totalCent = Math.round(pedido.totalUsd * 100);
+      const montos = partes.map((p) =>
+        p.montoUsd === undefined ? totalCent : Math.round(p.montoUsd * 100),
+      );
+      if (montos.some((m) => m <= 0))
+        throw new InvalidInputError('Cada parte del pago mixto debe ser mayor que cero');
+      const suma = montos.reduce((a, b) => a + b, 0);
+      if (suma !== totalCent)
+        throw new InvalidInputError(
+          `Las partes suman ${(suma / 100).toFixed(2)} y el total es ${pedido.totalUsd.toFixed(2)}`,
+        );
       const tasa = await tx.tasaVigente();
-      return tx.insertarPago({
-        pedidoId,
-        metodoId,
-        cobradoPorId: usuarioId,
-        ...calcularPago(pedido.totalUsd, metodo.moneda, tasa),
-      });
+      const ids: string[] = [];
+      for (const [i, parte] of partes.entries()) {
+        ids.push(
+          await tx.insertarPago({
+            pedidoId,
+            metodoId: parte.metodoId,
+            cobradoPorId: usuarioId,
+            ...calcularPago(montos[i] / 100, metodos.get(parte.metodoId)!.moneda, tasa),
+          }),
+        );
+      }
+      return ids;
     });
-    return (await this.repo.obtener(pagoId))!;
+    const vistas = await Promise.all(pagoIds.map((id) => this.repo.obtener(id)));
+    return vistas.filter((v): v is PagoVista => v !== null);
   }
 
   listarPorJornada(
