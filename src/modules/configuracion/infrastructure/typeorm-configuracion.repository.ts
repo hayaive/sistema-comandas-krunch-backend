@@ -151,6 +151,9 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
       await tx.query(
         'truncate pagos, pedidos, jornadas, platos cascade',
       );
+      /* Sin jornada abierta no se puede vender: el reinicio deja la n.º 1
+         abierta, igual que el seed de una instalación nueva. */
+      await tx.query('insert into jornadas (numero) values (1)');
       return resultado;
     });
   }
