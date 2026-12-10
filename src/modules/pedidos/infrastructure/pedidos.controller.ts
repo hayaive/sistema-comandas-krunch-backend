@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -19,6 +20,7 @@ import { PedidosService } from '../application/pedidos.service';
 import {
   AnularPedidoDto,
   CrearPedidoDto,
+  EditarPedidoDto,
   ListarPedidosDto,
 } from './pedidos.dto';
 
@@ -53,7 +55,24 @@ export class PedidosController {
     return this.pedidos.obtener(id);
   }
 
-  @RequirePermissions('cifras')
+  @RequirePermissions('pedidos', 'cocina', 'cobrar')
+  @Patch(':id')
+  editar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: EditarPedidoDto,
+    @CurrentUser() sesion: SesionActual,
+  ) {
+    return this.pedidos.editar(
+      id,
+      dto.items,
+      dto.referencia,
+      dto.notaGeneral,
+      sesion.usuarioId,
+    );
+  }
+
+  /** Caja (cocina/cobrar) anula; cifras también, por compatibilidad. */
+  @RequirePermissions('cifras', 'cocina', 'cobrar')
   @HttpCode(200)
   @Post(':id/anular')
   anular(

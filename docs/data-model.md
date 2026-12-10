@@ -94,11 +94,13 @@ El `ON CONFLICT ... DO UPDATE` bloquea la fila y suma sobre el valor vigente, as
 
 ### Tasa BCV
 
-`tasa_historial (id, tasa, cambiado_por_id, creado_el)` es **inmutable** (un trigger bloquea UPDATE y DELETE). **La tasa vigente es la fila más reciente**, y no hay copia en `configuracion`, así que no pueden contradecirse.
+`tasa_historial (id, tasa, origen, cambiado_por_id, creado_el)` es **inmutable** (un trigger bloquea UPDATE y DELETE). **La tasa vigente es la fila más reciente**, y no hay copia en `configuracion`, así que no pueden contradecirse.
 ```sql
 SELECT tasa FROM tasa_historial ORDER BY creado_el DESC LIMIT 1;   -- usa el índice (creado_el DESC)
 ```
-"Tasa anterior → nueva" para la UI: `lag(tasa) OVER (ORDER BY creado_el)`. Cambiar la tasa es un solo INSERT. Si llega igual a la vigente, la app no inserta nada. `cambiado_por_id NULL` identifica la fila que creó la semilla.
+"Tasa anterior → nueva" para la UI: `lag(tasa) OVER (ORDER BY creado_el)`. Cambiar la tasa es un solo INSERT. Si llega igual a la vigente, la app no inserta nada. `origen` dice de dónde vino cada fila: `semilla` (seed.sql), `manual` (`POST /tasa`, con `cambiado_por_id`) o `bcv` (sincronización automática, sin usuario). Un CHECK obliga a que `cambiado_por_id` exista **si y solo si** el origen es `manual` (migración `1765500000000-TasaOrigen`; antes, `cambiado_por_id NULL` era la semilla y así se rellenó).
+
+**Sincronización con el BCV**: a las 00:00 y 12:00 de Caracas (UTC-4 fijo) y al arrancar si la vigente es anterior al último corte, la API lee `<div id="dolar"> <strong>` de bcv.org.ve (respaldo: `promedio` de ve.dolarapi.com), redondea a 4 decimales (`numeric(14,4)`) e inserta con `origen = 'bcv'` solo si cambió. Descarta valores ≤ 0, no numéricos o que se alejen más de ±50 % de la vigente. `POST /tasa/sincronizar` la fuerza. El timer vive en el proceso: con varias réplicas, pasar a un cron externo o a `pg_advisory_lock`.
 
 ### Jornadas y cierre del día
 
@@ -129,15 +131,17 @@ Los pedidos anulados no suman, aunque se hubieran cobrado, porque se filtra `est
 
 ### Pedidos, items y pagos
 
-**`pedidos`**: `jornada_id`, `numero_dia`, `estado ('cocina','cobrar','pagado','anulado')`, `tipo`, `referencia`, `nota_general`, `tomado_por_id`, `total_usd`, `creado_el`, `listo_el`, `cobrado_el`, `anulado_el`, `anulado_por_id`, `motivo_anulacion`.
+**`pedidos`**: `jornada_id`, `numero_dia`, `estado ('cocina','cobrar','pagado','anulado')`, `tipo`, `referencia`, `nota_general`, `tomado_por_id`, `total_usd`, `creado_el`, `listo_el`, `cobrado_el`, `anulado_el`, `anulado_por_id`, `motivo_anulacion`, `editado_el`, `editado_por_id`.
 - CHECKs: si el estado es `cobrar`, `listo_el` no puede ser null; si es `pagado`, `cobrado_el` no puede ser null; y el estado es `anulado` **si y solo si** hay fecha, autor y motivo no vacío.
 - Las transiciones se protegen en el WHERE para que dos clics no pisen el estado:
   - `UPDATE pedidos SET estado='cobrar', listo_el=now() WHERE id=$1 AND estado='cocina'`
   - cobro: `... WHERE id=$1 AND estado='cobrar'` (si se puede cobrar desde `cocina`, añadirlo al WHERE)
   - anulación: `... WHERE id=$1 AND estado <> 'anulado'`
+  - edición (`PATCH /pedidos/:id`): `SELECT estado ... FOR UPDATE` y solo si está en `cocina` o `cobrar` (si no, 409)
 
   Si afecta 0 filas, la app responde 409.
 - `total_usd` es el snapshot de `sum(precio_usd * cantidad)` de sus items. Lo calcula la app en la misma transacción.
+- **Edición** (migración `1765400000000-PedidoEditado`): solo se guarda la **última** edición, `editado_el` + `editado_por_id` (CHECK: las dos o ninguna). La UI solo muestra «Editado HH:MM · quién», así que una tabla de auditoría sería peso muerto; si algún día hace falta el historial de cambios (qué línea cambió), se añade `pedido_ediciones` sin tocar esto. En una transacción: bloquea el pedido con `FOR UPDATE` (así un cobro o una anulación simultáneos esperan y ven el total nuevo, o la edición ve el estado nuevo y da 409), borra los items que ya no vienen, actualiza cantidad/nota de los que se conservan (su `nombre_plato` y `precio_usd` copiados no cambian, §9), inserta los nuevos con el nombre y precio actuales del plato, y recalcula `total_usd` y `tipo` igual que al crear. No toca `numero_dia`, `jornada_id`, `estado`, `creado_el` ni `tomado_por_id`. `pedido_items` no tiene triggers; el de `pedidos` (jornada abierta) aplica igual a la edición.
 - Quién hizo qué se guarda como **FK a `usuarios`**, no como copia del nombre. Los usuarios no se borran, así que el historial siempre resuelve el nombre. Si se renombra a alguien, el historial muestra el nombre nuevo (se acepta ese trade-off).
 
 **`pedido_items`**: copia de `nombre_plato` y `precio_usd` al vender (§9), `cantidad > 0`, `nota`. `pedido_id` es ON DELETE CASCADE; `plato_id` es ON DELETE SET NULL.

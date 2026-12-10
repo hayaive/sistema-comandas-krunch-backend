@@ -7,6 +7,8 @@ import {
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import {
   armarPedido,
+  editarPedido,
+  type LineaEdicion,
   type LineaPedido,
   type PedidoVista,
 } from '../domain/pedido';
@@ -29,6 +31,25 @@ export class PedidosService {
     const pedido = armarPedido(lineas, platos, referencia, notaGeneral);
     const id = await this.repo.crear(pedido, usuarioId);
     if (!id) throw new ConflictError('No hay una jornada abierta');
+    return this.obtener(id);
+  }
+
+  /** Editar líneas, referencia y nota de un pedido en «cocina» o «cobrar». */
+  async editar(
+    id: string,
+    lineas: LineaEdicion[],
+    referencia: string,
+    notaGeneral: string,
+    usuarioId: string,
+  ): Promise<PedidoVista> {
+    const ids = [
+      ...new Set(lineas.filter((l) => !l.itemId).map((l) => l.platoId)),
+    ];
+    const platos = ids.length ? await this.repo.platosPorIds(ids) : [];
+    const existe = await this.repo.editar(id, usuarioId, (estado, items) =>
+      editarPedido(estado, items, lineas, platos, referencia, notaGeneral),
+    );
+    if (!existe) throw new NotFoundError('Pedido no encontrado');
     return this.obtener(id);
   }
 

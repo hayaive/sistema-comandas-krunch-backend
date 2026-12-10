@@ -1,9 +1,11 @@
+import { ConflictError } from '../../../shared/domain/errors';
 import { TasaService } from './tasa.service';
 
 describe('TasaService.cambiar', () => {
   const vigente = {
     id: 't1',
     tasa: 124.5,
+    origen: 'semilla' as const,
     cambiadoPor: null,
     creadoEl: new Date(),
   };
@@ -16,9 +18,15 @@ describe('TasaService.cambiar', () => {
         .mockResolvedValue({ ...vigente, id: 't2', tasa: 130 }),
       historial: jest.fn(),
     };
+    const fuente = {
+      obtener: jest
+        .fn()
+        .mockResolvedValue({ tasa: 130.123456, fuente: 'bcv.org.ve' }),
+    };
     return {
       repo,
-      service: new TasaService(repo),
+      fuente,
+      service: new TasaService(repo, fuente),
     };
   }
 
@@ -34,7 +42,35 @@ describe('TasaService.cambiar', () => {
   it('si cambia agrega un registro nuevo', async () => {
     const { service, repo } = setup();
     const r = await service.cambiar(130, 'u1');
-    expect(repo.registrar).toHaveBeenCalledWith(130, 'u1');
+    expect(repo.registrar).toHaveBeenCalledWith(130, 'manual', 'u1');
     expect(r.cambiada).toBe(true);
+  });
+
+  it('sincronizar BCV: redondea a 4 decimales y registra con origen «bcv» sin usuario', async () => {
+    const { service, repo } = setup();
+    const r = await service.sincronizarBcv();
+    expect(repo.registrar).toHaveBeenCalledWith(130.1235, 'bcv', null);
+    expect(r).toMatchObject({ cambiada: true, fuente: 'bcv.org.ve' });
+  });
+
+  it('sincronizar BCV: igual a la vigente no inserta; salto absurdo → 409 sin guardar', async () => {
+    const { service, repo, fuente } = setup();
+    fuente.obtener.mockResolvedValueOnce({ tasa: 124.5, fuente: 'x' });
+    await expect(service.sincronizarBcv()).resolves.toMatchObject({
+      cambiada: false,
+    });
+    repo.vigente.mockResolvedValueOnce({ ...vigente, origen: 'manual' });
+    fuente.obtener.mockResolvedValueOnce({ tasa: 1245, fuente: 'x' });
+    await expect(service.sincronizarBcv()).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(repo.registrar).not.toHaveBeenCalled();
+  });
+
+  it('sincronizar BCV: con la tasa de la semilla vigente no aplica el ±50 %', async () => {
+    const { service, repo, fuente } = setup();
+    fuente.obtener.mockResolvedValueOnce({ tasa: 937.3539, fuente: 'x' });
+    await service.sincronizarBcv();
+    expect(repo.registrar).toHaveBeenCalledWith(937.3539, 'bcv', null);
   });
 });

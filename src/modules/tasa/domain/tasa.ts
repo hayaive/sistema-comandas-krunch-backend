@@ -1,7 +1,11 @@
+/** semilla = la cargó seed.sql · manual = POST /tasa · bcv = sincronización con el BCV. */
+export type OrigenTasa = 'semilla' | 'manual' | 'bcv';
+
 export interface TasaVista {
   id: string;
   tasa: number;
-  /** null = la creó la semilla. */
+  origen: OrigenTasa;
+  /** Solo en origen «manual». */
   cambiadoPor: { id: string; nombre: string } | null;
   creadoEl: Date;
 }

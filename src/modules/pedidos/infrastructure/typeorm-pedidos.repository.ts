@@ -12,6 +12,8 @@ import {
 } from '../application/pedidos.repository';
 import type {
   EstadoPedido,
+  ItemActual,
+  PedidoEditado,
   PedidoNuevo,
   PedidoVista,
   PlatoVendible,
@@ -26,6 +28,9 @@ const SELECT_VISTA = `
          json_build_object('id', t.id, 'nombre', t.nombre) AS "tomadoPor",
          CASE WHEN a.id IS NULL THEN NULL
               ELSE json_build_object('id', a.id, 'nombre', a.nombre) END AS "anuladoPor",
+         p.editado_el AS "editadoEn",
+         CASE WHEN e.id IS NULL THEN NULL
+              ELSE json_build_object('id', e.id, 'nombre', e.nombre) END AS "editadoPor",
          CASE WHEN pg.id IS NULL THEN NULL
               ELSE json_build_object('id', pg.id, 'metodo', m.nombre, 'moneda', m.moneda,
                      'montoUsd', pg.monto_usd, 'montoBs', pg.monto_bs, 'tasaBcv', pg.tasa_bcv,
@@ -38,6 +43,7 @@ const SELECT_VISTA = `
     JOIN jornadas j ON j.id = p.jornada_id
     JOIN usuarios t ON t.id = p.tomado_por_id
     LEFT JOIN usuarios a ON a.id = p.anulado_por_id
+    LEFT JOIN usuarios e ON e.id = p.editado_por_id
     LEFT JOIN pagos pg ON pg.pedido_id = p.id
     LEFT JOIN metodos_pago m ON m.id = pg.metodo_id`;
 
@@ -170,6 +176,68 @@ export class TypeormPedidosRepository extends PedidosRepository {
         WHERE id = $1 AND estado <> 'anulado' RETURNING id`,
       [id, usuarioId, motivo],
     ));
+  }
+
+  editar(
+    id: string,
+    usuarioId: string,
+    editar: (estado: EstadoPedido, items: ItemActual[]) => PedidoEditado,
+  ): Promise<boolean> {
+    return this.db.transaction(async (m) => {
+      const pedido = await one<{ estado: EstadoPedido }>(
+        m,
+        'SELECT estado FROM pedidos WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (!pedido) return false;
+      const actuales = await rows<ItemActual>(
+        m,
+        `SELECT id, plato_id AS "platoId", nombre_plato AS "nombrePlato", precio_usd AS "precioUsd"
+           FROM pedido_items WHERE pedido_id = $1`,
+        [id],
+      );
+      const p = editar(pedido.estado, actuales);
+      const quedan = p.items.filter((i) => i.id);
+      const nuevos = p.items.filter((i) => !i.id);
+
+      await m.query(
+        'DELETE FROM pedido_items WHERE pedido_id = $1 AND id <> ALL($2::uuid[])',
+        [id, quedan.map((i) => i.id)],
+      );
+      if (quedan.length)
+        await m.query(
+          `UPDATE pedido_items i SET cantidad = u.cantidad, nota = u.nota
+             FROM unnest($2::uuid[], $3::int[], $4::text[]) AS u(id, cantidad, nota)
+            WHERE i.id = u.id AND i.pedido_id = $1`,
+          [
+            id,
+            quedan.map((i) => i.id),
+            quedan.map((i) => i.cantidad),
+            quedan.map((i) => i.nota),
+          ],
+        );
+      if (nuevos.length)
+        await m.query(
+          `INSERT INTO pedido_items (pedido_id, plato_id, nombre_plato, precio_usd, cantidad, nota)
+           SELECT $1, * FROM unnest($2::uuid[], $3::text[], $4::numeric[], $5::int[], $6::text[])`,
+          [
+            id,
+            nuevos.map((i) => i.platoId),
+            nuevos.map((i) => i.nombrePlato),
+            nuevos.map((i) => i.precioUsd),
+            nuevos.map((i) => i.cantidad),
+            nuevos.map((i) => i.nota),
+          ],
+        );
+      // No toca jornada, numero_dia, estado, creado_el ni tomado_por_id.
+      await m.query(
+        `UPDATE pedidos SET tipo = $2, referencia = $3, nota_general = $4, total_usd = $5,
+                editado_el = now(), editado_por_id = $6
+          WHERE id = $1`,
+        [id, p.tipo, p.referencia, p.notaGeneral, p.totalUsd, usuarioId],
+      );
+      return true;
+    });
   }
 
   async estadoDe(id: string): Promise<EstadoPedido | null> {

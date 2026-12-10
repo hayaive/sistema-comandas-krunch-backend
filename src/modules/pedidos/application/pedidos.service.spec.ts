@@ -15,6 +15,7 @@ function setup() {
     activos: jest.fn(),
     marcarListo: jest.fn(),
     anular: jest.fn(),
+    editar: jest.fn(),
     estadoDe: jest.fn(),
   } satisfies Record<keyof PedidosRepository, jest.Mock>;
   return {
@@ -58,5 +59,31 @@ describe('PedidosService', () => {
     await expect(service.marcarListo('p9')).rejects.toBeInstanceOf(
       NotFoundError,
     );
+  });
+
+  it('editar: pide solo los platos de las líneas nuevas; pedido inexistente → 404', async () => {
+    const { service, repo } = setup();
+    repo.editar.mockImplementation(
+      (_id: string, _u: string, editar: (e: string, i: unknown[]) => unknown) =>
+        Promise.resolve(!!editar('cocina', [])),
+    );
+    await service.editar(
+      'p1',
+      [{ platoId: 'a', cantidad: 1, nota: '' }],
+      '',
+      '',
+      'u1',
+    );
+    expect(repo.platosPorIds).toHaveBeenCalledWith(['a']);
+    repo.editar.mockResolvedValue(false);
+    await expect(
+      service.editar(
+        'p9',
+        [{ platoId: 'a', cantidad: 1, nota: '' }],
+        '',
+        '',
+        'u1',
+      ),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 });

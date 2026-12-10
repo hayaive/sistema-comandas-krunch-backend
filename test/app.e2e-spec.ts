@@ -259,6 +259,90 @@ describe('Krunch API (e2e)', () => {
     expect(pagado.pago).toMatchObject({ tasaBcv: 124.5, montoBs: 1805.25 });
   });
 
+  it('editar un pedido vivo: conserva el precio copiado, recalcula y registra quién; Caja anula', async () => {
+    type PedidoEditable = Pedido & {
+      tipo: string;
+      referencia: string;
+      editadoEn: string | null;
+      editadoPor: { id: string; nombre: string } | null;
+      items: { id: string; platoId: string; cantidad: number; nota: string }[];
+    };
+    const creado = data<PedidoEditable>(
+      await crearPedido([
+        { platoId: platos['Malta 355 ml'], cantidad: 1 },
+        { platoId: platos['Papas rústicas'], cantidad: 1 },
+      ]).expect(201),
+    );
+    expect(creado.editadoEn).toBeNull();
+    const malta = creado.items.find(
+      (i) => i.platoId === platos['Malta 355 ml'],
+    )!;
+
+    const editado = data<PedidoEditable>(
+      await api()
+        .patch(`/pedidos/${creado.id}`)
+        .set(bearer(mesero.accessToken))
+        .send({
+          items: [
+            {
+              itemId: malta.id,
+              platoId: malta.platoId,
+              cantidad: 3,
+              nota: 'fría',
+            },
+            { platoId: platos['Tequeños (6 und)'], cantidad: 1 },
+          ],
+          referencia: 'Mesa 2',
+          notaGeneral: '',
+        })
+        .expect(200),
+    );
+    expect(editado).toMatchObject({
+      id: creado.id,
+      numeroDia: creado.numeroDia,
+      estado: 'cocina',
+      tipo: 'para llevar',
+      referencia: 'Mesa 2',
+      totalUsd: 7.5, // 3 × 1.50 + 3.00; las papas se quitaron
+      editadoPor: { id: mesero.usuario.id, nombre: 'Mesero Uno' },
+    });
+    expect(editado.editadoEn).not.toBeNull();
+    expect(editado.items).toHaveLength(2);
+    expect(editado.items.find((i) => i.id === malta.id)).toMatchObject({
+      cantidad: 3,
+      nota: 'fría',
+    });
+
+    // Validación del DTO: sin líneas → 400.
+    await api()
+      .patch(`/pedidos/${creado.id}`)
+      .set(bearer(mesero.accessToken))
+      .send({ items: [] })
+      .expect(400);
+
+    // El Mesero no anula; Caja (cocina/cobrar) sí.
+    await api()
+      .post(`/pedidos/${creado.id}/anular`)
+      .set(bearer(mesero.accessToken))
+      .send({ motivo: 'error' })
+      .expect(403);
+    await api()
+      .post(`/pedidos/${creado.id}/anular`)
+      .set(bearer(admin.accessToken))
+      .send({ motivo: 'Se equivocó de mesa' })
+      .expect(200);
+
+    // Anulado ya no se edita.
+    const res = await api()
+      .patch(`/pedidos/${creado.id}`)
+      .set(bearer(mesero.accessToken))
+      .send({
+        items: [{ itemId: malta.id, platoId: malta.platoId, cantidad: 1 }],
+      })
+      .expect(409);
+    expect(body<ErrorData>(res).data.details).toEqual({ estado: 'anulado' });
+  });
+
   it('cierre: 409 con pendientes; luego cierra, abre la siguiente y el día cerrado no se modifica', async () => {
     const pendiente = data<Pedido>(
       await crearPedido([

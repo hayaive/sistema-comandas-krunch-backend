@@ -68,7 +68,8 @@ La API valida las variables al arrancar y no arranca si falta alguna.
 | `POST /pedidos` | pedidos |
 | `GET /pedidos?estado&jornadaId` | cocina, cobrar o cifras |
 | `GET /pedidos/:id` | pedidos, cocina, cobrar o cifras |
-| `POST /pedidos/:id/anular` | cifras |
+| `PATCH /pedidos/:id` (editar líneas, referencia y nota; solo en `cocina`/`cobrar`) | pedidos, cocina o cobrar |
+| `POST /pedidos/:id/anular` | cifras, cocina o cobrar |
 | `GET /cocina/pedidos` | cocina o cobrar |
 | `POST /cocina/pedidos/:id/listo` | cocina |
 | `POST /pedidos/:id/cobro` | cobrar |
@@ -77,7 +78,9 @@ La API valida las variables al arrancar y no arranca si falta alguna.
 | `POST /jornadas/actual/cierre` | cierre |
 | `GET /jornadas/cierres` · `GET /jornadas/cierres/:id` | cierre o cifras |
 | `GET /tasa` | auth |
-| `GET /tasa/historial` · `POST /tasa` | tasa |
+| `GET /tasa/historial` · `POST /tasa` · `POST /tasa/sincronizar` (forzar lectura del BCV) | tasa |
+
+La tasa se sincroniza sola con el BCV a las 00:00 y 12:00 de Caracas (y al arrancar si quedó atrás); desactivado con `NODE_ENV=test`.
 | `GET /configuracion` | auth |
 | `PATCH /configuracion` (nombre del negocio, ticket) | tasa |
 | `GET /cartelera` · `PUT /cartelera` | tv |

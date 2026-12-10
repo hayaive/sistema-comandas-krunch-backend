@@ -61,6 +61,8 @@ export interface PedidoVista {
   motivoAnulacion: string | null;
   tomadoPor: { id: string; nombre: string };
   anuladoPor: { id: string; nombre: string } | null;
+  editadoEn: Date | null;
+  editadoPor: { id: string; nombre: string } | null;
   pago: {
     id: string;
     metodo: string;
@@ -102,11 +104,106 @@ export function armarPedido(
       nota: l.nota.trim(),
     };
   });
+  return {
+    ...encabezado(referencia, notaGeneral),
+    totalUsd: deCentavos(totalCentavos),
+    items,
+  };
+}
+
+/** Con referencia = «para llevar», igual que actions.ts. */
+function encabezado(
+  referencia: string,
+  notaGeneral: string,
+): Pick<PedidoNuevo, 'tipo' | 'referencia' | 'notaGeneral'> {
   const ref = referencia.trim();
   return {
     tipo: ref ? 'para llevar' : 'mostrador',
     referencia: ref,
     notaGeneral: notaGeneral.trim(),
+  };
+}
+
+export const ESTADOS_EDITABLES: readonly EstadoPedido[] = ['cocina', 'cobrar'];
+
+/** Línea del PATCH: con itemId edita un item existente; sin itemId, agrega uno. */
+export interface LineaEdicion extends LineaPedido {
+  itemId?: string;
+}
+
+export interface ItemActual {
+  id: string;
+  platoId: string | null;
+  nombrePlato: string;
+  precioUsd: number;
+}
+
+export interface PedidoEditado extends Omit<PedidoNuevo, 'items'> {
+  /** Items que se conservan (con su id) y nuevos (sin id). Los demás se borran. */
+  items: (Omit<ItemNuevo, 'platoId'> & {
+    id?: string;
+    platoId: string | null;
+  })[];
+}
+
+/**
+ * Edición de un pedido vivo. Los items existentes conservan nombre y precio
+ * copiados al vender (§9: el pedido no cambia si cambia el menú); los nuevos
+ * copian los del plato actual. Total y tipo se recalculan igual que al crear.
+ */
+export function editarPedido(
+  estado: EstadoPedido,
+  actuales: ItemActual[],
+  lineas: LineaEdicion[],
+  platos: PlatoVendible[],
+  referencia: string,
+  notaGeneral: string,
+): PedidoEditado {
+  if (!ESTADOS_EDITABLES.includes(estado)) {
+    throw new ConflictError(
+      `No se puede editar: el pedido está en «${estado}» y se requiere «cocina» o «cobrar»`,
+      { estado },
+    );
+  }
+  if (lineas.length === 0)
+    throw new InvalidInputError('El pedido no tiene platos');
+  const porItem = new Map(actuales.map((i) => [i.id, i]));
+  const usados = new Set<string>();
+  const nuevos = lineas.filter((l) => !l.itemId);
+  const base = nuevos.length
+    ? armarPedido(nuevos, platos, referencia, notaGeneral).items
+    : [];
+  let n = 0;
+  let totalCentavos = 0;
+  const items = lineas.map((l) => {
+    let item: PedidoEditado['items'][number];
+    if (!l.itemId) {
+      item = base[n++];
+    } else {
+      const actual = porItem.get(l.itemId);
+      if (!actual)
+        throw new NotFoundError(`El item ${l.itemId} no es de este pedido`);
+      if (usados.has(l.itemId))
+        throw new InvalidInputError(`El item ${l.itemId} viene repetido`);
+      if (actual.platoId !== null && actual.platoId !== l.platoId)
+        throw new InvalidInputError(
+          `El item ${l.itemId} es de otro plato: para cambiarlo, quítalo y agrega uno nuevo`,
+        );
+      usados.add(l.itemId);
+      item = {
+        id: actual.id,
+        platoId: actual.platoId,
+        nombrePlato: actual.nombrePlato,
+        precioUsd: actual.precioUsd,
+        cantidad: l.cantidad,
+        nota: l.nota.trim(),
+      };
+    }
+    totalCentavos += aCentavos(item.precioUsd) * item.cantidad;
+    return item;
+  });
+  return {
+    ...encabezado(referencia, notaGeneral),
     totalUsd: deCentavos(totalCentavos),
     items,
   };

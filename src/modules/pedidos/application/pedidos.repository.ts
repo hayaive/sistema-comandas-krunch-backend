@@ -1,6 +1,8 @@
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import type {
   EstadoPedido,
+  ItemActual,
+  PedidoEditado,
   PedidoNuevo,
   PedidoVista,
   PlatoVendible,
@@ -36,6 +38,16 @@ export abstract class PedidosRepository {
     id: string,
     usuarioId: string,
     motivo: string,
+  ): Promise<boolean>;
+  /**
+   * En una transacción: bloquea el pedido (FOR UPDATE, choca con el cobro y la
+   * anulación), le pasa estado e items a `editar` y guarda el resultado, con
+   * editado_el = now() y su autor. false si el pedido no existe.
+   */
+  abstract editar(
+    id: string,
+    usuarioId: string,
+    editar: (estado: EstadoPedido, items: ItemActual[]) => PedidoEditado,
   ): Promise<boolean>;
   abstract estadoDe(id: string): Promise<EstadoPedido | null>;
 }

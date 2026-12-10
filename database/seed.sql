@@ -73,8 +73,8 @@ with s as (
 insert into cartelera_seccion_platos (seccion_id, plato_id, orden)
 select s.id, p.id, p.orden from s cross join platos p where p.en_tv;
 
--- Tasa BCV inicial (cambiado_por_id null = semilla)
-insert into tasa_historial (tasa) values (124.50);
+-- Tasa BCV inicial
+insert into tasa_historial (tasa, origen) values (124.50, 'semilla');
 
 -- Jornada 1 abierta (la "jornada actual")
 insert into jornadas (numero) values (1);

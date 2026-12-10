@@ -7,10 +7,10 @@ import {
 } from '../../../shared/domain/pagination';
 import { one, rows } from '../../../shared/infrastructure/typeorm/sql';
 import { TasaRepository } from '../application/tasa.repository';
-import type { TasaHistorialVista, TasaVista } from '../domain/tasa';
+import type { OrigenTasa, TasaHistorialVista, TasaVista } from '../domain/tasa';
 
 const COLUMNAS = `
-  t.id, t.tasa, t.creado_el AS "creadoEl",
+  t.id, t.tasa, t.origen, t.creado_el AS "creadoEl",
   CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id', u.id, 'nombre', u.nombre) END AS "cambiadoPor"`;
 
 @Injectable()
@@ -28,11 +28,15 @@ export class TypeormTasaRepository extends TasaRepository {
     return r ?? null;
   }
 
-  async registrar(tasa: number, usuarioId: string): Promise<TasaVista> {
+  async registrar(
+    tasa: number,
+    origen: Exclude<OrigenTasa, 'semilla'>,
+    usuarioId: string | null,
+  ): Promise<TasaVista> {
     const r = await one<{ id: string }>(
       this.db,
-      'INSERT INTO tasa_historial (tasa, cambiado_por_id) VALUES ($1, $2) RETURNING id',
-      [tasa, usuarioId],
+      'INSERT INTO tasa_historial (tasa, origen, cambiado_por_id) VALUES ($1, $2, $3) RETURNING id',
+      [tasa, origen, usuarioId],
     );
     return (await one<TasaVista>(
       this.db,

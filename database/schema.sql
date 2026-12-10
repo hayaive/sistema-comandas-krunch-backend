@@ -146,8 +146,11 @@ create table metodos_pago (
 create table tasa_historial (
   id               uuid primary key default gen_random_uuid(),
   tasa             numeric(14,4) not null check (tasa > 0),
-  cambiado_por_id  uuid references usuarios(id) on delete restrict,  -- null = semilla
-  creado_el        timestamptz not null default now()
+  -- semilla = seed.sql · manual = POST /tasa · bcv = sincronización automática (migración 1765500000000)
+  origen           text not null check (origen in ('semilla','manual','bcv')),
+  cambiado_por_id  uuid references usuarios(id) on delete restrict,  -- solo en «manual»
+  creado_el        timestamptz not null default now(),
+  constraint tasa_historial_autor_ck check ((origen = 'manual') = (cambiado_por_id is not null))
 );
 -- Tasa vigente (en cada cobro) e histórico paginado.
 create index tasa_historial_creado_idx on tasa_historial (creado_el desc);
@@ -209,6 +212,9 @@ create table pedidos (
   anulado_el        timestamptz,
   anulado_por_id    uuid references usuarios(id) on delete restrict,
   motivo_anulacion  text,
+  -- Última edición (migración 1765400000000): el frontend muestra «Editado HH:MM · quién».
+  editado_el        timestamptz,
+  editado_por_id    uuid references usuarios(id) on delete restrict,
   unique (jornada_id, numero_dia),
   check (estado <> 'cobrar' or listo_el is not null),
   check (estado <> 'pagado' or cobrado_el is not null),
@@ -216,7 +222,8 @@ create table pedidos (
     (estado = 'anulado') =
     (anulado_el is not null and anulado_por_id is not null
        and coalesce(btrim(motivo_anulacion), '') <> '')
-  )
+  ),
+  constraint pedidos_editado_ck check ((editado_el is null) = (editado_por_id is null))
 );
 -- Tablero de cocina / por cobrar: solo los pedidos vivos (pocas filas siempre).
 create index pedidos_activos_idx on pedidos (creado_el)

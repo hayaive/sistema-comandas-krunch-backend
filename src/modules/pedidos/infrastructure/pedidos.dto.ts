@@ -55,6 +55,33 @@ export class CrearPedidoDto {
   notaGeneral: string = '';
 }
 
+export class LineaEdicionDto extends LineaPedidoDto {
+  /** Item existente del pedido: conserva su nombre y precio. Sin itemId = línea nueva. */
+  @IsOptional()
+  @IsUUID()
+  itemId?: string;
+}
+
+/** Mismo cuerpo que la creación; las líneas pueden traer itemId. */
+export class EditarPedidoDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => LineaEdicionDto)
+  items: LineaEdicionDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  referencia: string = '';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notaGeneral: string = '';
+}
+
 export class AnularPedidoDto {
   @Trim()
   @IsString()

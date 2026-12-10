@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Post, Query, Res } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { IsNumber, Max, Min } from 'class-validator';
 import type { Response } from 'express';
@@ -8,6 +16,7 @@ import {
   RequirePermissions,
   type SesionActual,
 } from '../../auth/infrastructure/decorators';
+import { FuenteTasaError } from '../application/tasa.repository';
 import { TasaService } from '../application/tasa.service';
 
 export class CambiarTasaDto {
@@ -46,5 +55,24 @@ export class TasaController {
     const r = await this.tasa.cambiar(dto.tasa, sesion.usuarioId);
     res.status(r.cambiada ? 201 : 200);
     return r;
+  }
+
+  /**
+   * Fuerza la sincronización con el BCV (botón «Actualizar desde BCV»).
+   * 201 si registró una tasa nueva; 200 si no cambió; 409 si el valor no pasa
+   * la sanidad; 502 si no respondió ni el BCV ni el respaldo.
+   */
+  @RequirePermissions('tasa')
+  @Post('sincronizar')
+  async sincronizar(@Res({ passthrough: true }) res: Response) {
+    try {
+      const r = await this.tasa.sincronizarBcv();
+      res.status(r.cambiada ? 201 : 200);
+      return r;
+    } catch (e) {
+      if (e instanceof FuenteTasaError)
+        throw new BadGatewayException(e.message);
+      throw e;
+    }
   }
 }
