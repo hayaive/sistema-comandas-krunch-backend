@@ -46,7 +46,7 @@ describe('cobro', () => {
 
   it('cobra un pedido en «cobrar»: marca pagado → lee tasa → inserta pago', async () => {
     const { service, tx } = setup(bs, { totalUsd: 13 });
-    await service.cobrar('p1', 'm-bs', 'u1');
+    await service.cobrar('p1', [{ metodoId: 'm-bs' }], 'u1');
     expect(tx.insertarPago).toHaveBeenCalledWith({
       pedidoId: 'p1',
       metodoId: 'm-bs',
@@ -59,7 +59,7 @@ describe('cobro', () => {
 
   it('un pedido que no está en «cobrar» (p. ej. en cocina o ya pagado) → 409', async () => {
     const { service, tx } = setup(bs, null, 'cocina');
-    await expect(service.cobrar('p1', 'm-bs', 'u1')).rejects.toBeInstanceOf(
+    await expect(service.cobrar('p1', [{ metodoId: 'm-bs' }], 'u1')).rejects.toBeInstanceOf(
       ConflictError,
     );
     expect(tx.insertarPago).not.toHaveBeenCalled();
@@ -67,17 +67,52 @@ describe('cobro', () => {
 
   it('pedido inexistente → 404; método inactivo → 409; método inexistente → 404', async () => {
     await expect(
-      setup(bs, null, null).service.cobrar('p9', 'm-bs', 'u1'),
+      setup(bs, null, null).service.cobrar('p9', [{ metodoId: 'm-bs' }], 'u1'),
     ).rejects.toBeInstanceOf(NotFoundError);
     await expect(
       setup({ ...bs, activo: false }, { totalUsd: 1 }).service.cobrar(
         'p1',
-        'm',
+        [{ metodoId: 'm' }],
         'u1',
       ),
     ).rejects.toBeInstanceOf(ConflictError);
     await expect(
-      setup(null, { totalUsd: 1 }).service.cobrar('p1', 'x', 'u1'),
+      setup(null, { totalUsd: 1 }).service.cobrar('p1', [{ metodoId: 'x' }], 'u1'),
     ).rejects.toBeInstanceOf(NotFoundError);
+  });
+  it('pago mixto: dos partes que suman el total insertan dos pagos', async () => {
+    const { service, tx } = setup(bs, { totalUsd: 13 });
+    await service.cobrar(
+      'p1',
+      [
+        { metodoId: 'm-bs', montoUsd: 8 },
+        { metodoId: 'm-bs', montoUsd: 5 },
+      ],
+      'u1',
+    );
+    expect(tx.insertarPago).toHaveBeenCalledTimes(2);
+    expect(tx.insertarPago).toHaveBeenNthCalledWith(1, {
+      pedidoId: 'p1',
+      metodoId: 'm-bs',
+      cobradoPorId: 'u1',
+      montoUsd: 8,
+      montoBs: 996,
+      tasaBcv: 124.5,
+    });
+  });
+
+  it('pago mixto que no suma el total → error y no inserta nada', async () => {
+    const { service, tx } = setup(bs, { totalUsd: 13 });
+    await expect(
+      service.cobrar(
+        'p1',
+        [
+          { metodoId: 'm-bs', montoUsd: 8 },
+          { metodoId: 'm-bs', montoUsd: 4 },
+        ],
+        'u1',
+      ),
+    ).rejects.toThrow('suman 12.00');
+    expect(tx.insertarPago).not.toHaveBeenCalled();
   });
 });

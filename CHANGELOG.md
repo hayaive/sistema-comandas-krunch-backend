@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.5.0] - 2026-12-10
+### Añadido
+- Pago mixto (pedido de Elis): `POST /pedidos/:id/cobro` acepta `{ pagos: [{ metodoId, montoUsd }] }` (2–6 partes que suman el total exacto; cada parte guarda su tasa y monto en Bs) además del cobro simple `{ metodoId }`. Devuelve la lista de pagos. Migración `1765800000000-PagoMixto` retira el UNIQUE de `pagos.pedido_id` (**exige `npm run migration:run` al desplegar**).
+
 ## [1.4.0] - 2026-12-10
 ### Añadido
 - Foto de plato subida desde el equipo (pedido de Elis: nada de pegar URL): `PUT /platos/:id/foto` (permiso «platos», base64 ya reducido a máx. 900 px por el frontend) guarda los bytes en la tabla nueva `plato_fotos` y apunta `foto_url` a `/platos/:id/foto?v=…`; `GET /platos/:id/foto` es público y cacheable (la TV lo muestra sin login); `DELETE /platos/:id/foto` la quita. Migración `1765700000000-PlatoFotos` (**exige `npm run migration:run` al desplegar**). Límite JSON subido a 1 MB.
