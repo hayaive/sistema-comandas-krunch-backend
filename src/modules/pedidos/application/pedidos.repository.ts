@@ -1,0 +1,41 @@
+import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
+import type {
+  EstadoPedido,
+  PedidoNuevo,
+  PedidoVista,
+  PlatoVendible,
+} from '../domain/pedido';
+
+export interface FiltroPedidos {
+  estados?: EstadoPedido[];
+  /** Sin valor = jornada actual. */
+  jornadaId?: string;
+}
+
+export abstract class PedidosRepository {
+  abstract platosPorIds(ids: string[]): Promise<PlatoVendible[]>;
+  /**
+   * Asigna el correlativo atómico de la jornada abierta e inserta pedido + items
+   * en una transacción. null = no hay jornada abierta.
+   */
+  abstract crear(
+    pedido: PedidoNuevo,
+    tomadoPorId: string,
+  ): Promise<string | null>;
+  abstract obtener(id: string): Promise<PedidoVista | null>;
+  abstract listar(
+    page: PageRequest,
+    filtro: FiltroPedidos,
+  ): Promise<Paginated<PedidoVista>>;
+  /** Tablero de cocina / por cobrar: pedidos vivos en orden de llegada. */
+  abstract activos(page: PageRequest): Promise<Paginated<PedidoVista>>;
+  /** cocina → cobrar. false si el pedido no estaba en «cocina». */
+  abstract marcarListo(id: string): Promise<boolean>;
+  /** false si no existe o ya estaba anulado. */
+  abstract anular(
+    id: string,
+    usuarioId: string,
+    motivo: string,
+  ): Promise<boolean>;
+  abstract estadoDe(id: string): Promise<EstadoPedido | null>;
+}

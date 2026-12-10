@@ -1,0 +1,80 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { PageQueryDto } from '../../../shared/infrastructure/http/page-query.dto';
+import { Trim } from '../../../shared/infrastructure/http/transforms';
+import { type EstadoPedido, ESTADOS_PEDIDO } from '../domain/pedido';
+
+export class LineaPedidoDto {
+  @IsUUID()
+  platoId: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(99)
+  cantidad: number;
+
+  /** Nota por plato, p. ej. «sin cebolla». */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  nota: string = '';
+}
+
+export class CrearPedidoDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => LineaPedidoDto)
+  items: LineaPedidoDto[];
+
+  /** Nombre o n.º que escribe el mesero («Mesa 2 · Ana»). Con referencia, el pedido es «para llevar». */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  referencia: string = '';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notaGeneral: string = '';
+}
+
+export class AnularPedidoDto {
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @Length(1, 300)
+  motivo: string;
+}
+
+export class ListarPedidosDto extends PageQueryDto {
+  /** Uno o varios: `?estado=cocina&estado=cobrar` o `?estado=cocina,cobrar`. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.split(',') : value,
+  )
+  @IsArray()
+  @IsIn(ESTADOS_PEDIDO, { each: true })
+  estado?: EstadoPedido[];
+
+  /** Por defecto, la jornada actual. */
+  @IsOptional()
+  @IsUUID()
+  jornadaId?: string;
+}

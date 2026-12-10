@@ -1,0 +1,23 @@
+# Solo desarrollo local. Postgres expuesto en 5434 (5432 y 5433 ya están ocupados en esta máquina).
+services:
+  postgres:
+    image: postgres:16
+    container_name: krunch-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-krunch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-krunch_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-krunch}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5434}:5432'
+    volumes:
+      - krunch-pgdata:/var/lib/postgresql/data
+      - ./database/docker-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-krunch} -d ${POSTGRES_DB:-krunch}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  krunch-pgdata:

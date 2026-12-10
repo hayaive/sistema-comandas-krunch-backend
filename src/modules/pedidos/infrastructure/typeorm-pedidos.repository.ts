@@ -1,0 +1,183 @@
+import { Injectable } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import {
+  offsetOf,
+  type PageRequest,
+  Paginated,
+} from '../../../shared/domain/pagination';
+import { one, rows } from '../../../shared/infrastructure/typeorm/sql';
+import {
+  type FiltroPedidos,
+  PedidosRepository,
+} from '../application/pedidos.repository';
+import type {
+  EstadoPedido,
+  PedidoNuevo,
+  PedidoVista,
+  PlatoVendible,
+} from '../domain/pedido';
+
+// pedido_items no tiene columna de orden: los items salen por nombre.
+const SELECT_VISTA = `
+  SELECT p.id, p.jornada_id AS "jornadaId", j.numero AS "jornadaNumero", p.numero_dia AS "numeroDia",
+         p.estado, p.tipo, p.referencia, p.nota_general AS "notaGeneral", p.total_usd AS "totalUsd",
+         p.creado_el AS "creadoEl", p.listo_el AS "listoEl", p.cobrado_el AS "cobradoEl",
+         p.anulado_el AS "anuladoEl", p.motivo_anulacion AS "motivoAnulacion",
+         json_build_object('id', t.id, 'nombre', t.nombre) AS "tomadoPor",
+         CASE WHEN a.id IS NULL THEN NULL
+              ELSE json_build_object('id', a.id, 'nombre', a.nombre) END AS "anuladoPor",
+         CASE WHEN pg.id IS NULL THEN NULL
+              ELSE json_build_object('id', pg.id, 'metodo', m.nombre, 'moneda', m.moneda,
+                     'montoUsd', pg.monto_usd, 'montoBs', pg.monto_bs, 'tasaBcv', pg.tasa_bcv,
+                     'creadoEl', pg.creado_el) END AS pago,
+         coalesce((SELECT json_agg(json_build_object('id', i.id, 'platoId', i.plato_id,
+                            'nombrePlato', i.nombre_plato, 'precioUsd', i.precio_usd,
+                            'cantidad', i.cantidad, 'nota', i.nota) ORDER BY i.nombre_plato, i.id)
+                     FROM pedido_items i WHERE i.pedido_id = p.id), '[]') AS items
+    FROM pedidos p
+    JOIN jornadas j ON j.id = p.jornada_id
+    JOIN usuarios t ON t.id = p.tomado_por_id
+    LEFT JOIN usuarios a ON a.id = p.anulado_por_id
+    LEFT JOIN pagos pg ON pg.pedido_id = p.id
+    LEFT JOIN metodos_pago m ON m.id = pg.metodo_id`;
+
+/* Por el prefijo jornada_id usa el índice UNIQUE (jornada_id, numero_dia). */
+const WHERE_LISTADO = `
+  WHERE p.jornada_id = coalesce($1::uuid, (SELECT id FROM jornadas WHERE cerrada_el IS NULL))
+    AND ($2::text[] IS NULL OR p.estado = ANY($2::text[]))`;
+
+@Injectable()
+export class TypeormPedidosRepository extends PedidosRepository {
+  constructor(private readonly db: DataSource) {
+    super();
+  }
+
+  platosPorIds(ids: string[]): Promise<PlatoVendible[]> {
+    return rows<PlatoVendible>(
+      this.db,
+      `SELECT id, nombre, precio_usd AS "precioUsd", disponible FROM platos WHERE id = ANY($1::uuid[])`,
+      [ids],
+    );
+  }
+
+  crear(pedido: PedidoNuevo, tomadoPorId: string): Promise<string | null> {
+    return this.db.transaction(async (m) => {
+      // Correlativo atómico (data-model.md): el UPDATE bloquea la fila de la jornada,
+      // así dos envíos simultáneos reciben 7 y 8, nunca dos veces el 7.
+      const jornada = await one<{ id: string; numero: number }>(
+        m,
+        `UPDATE jornadas SET ultimo_numero = ultimo_numero + 1
+          WHERE cerrada_el IS NULL
+         RETURNING id, ultimo_numero AS numero`,
+      );
+      if (!jornada) return null;
+
+      const creado = await one<{ id: string }>(
+        m,
+        `INSERT INTO pedidos (jornada_id, numero_dia, tipo, referencia, nota_general, tomado_por_id, total_usd)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [
+          jornada.id,
+          jornada.numero,
+          pedido.tipo,
+          pedido.referencia,
+          pedido.notaGeneral,
+          tomadoPorId,
+          pedido.totalUsd,
+        ],
+      );
+      const items = pedido.items;
+      await m.query(
+        `INSERT INTO pedido_items (pedido_id, plato_id, nombre_plato, precio_usd, cantidad, nota)
+         SELECT $1, * FROM unnest($2::uuid[], $3::text[], $4::numeric[], $5::int[], $6::text[])`,
+        [
+          creado!.id,
+          items.map((i) => i.platoId),
+          items.map((i) => i.nombrePlato),
+          items.map((i) => i.precioUsd),
+          items.map((i) => i.cantidad),
+          items.map((i) => i.nota),
+        ],
+      );
+      return creado!.id;
+    });
+  }
+
+  async obtener(id: string): Promise<PedidoVista | null> {
+    return (
+      (await one<PedidoVista>(this.db, `${SELECT_VISTA} WHERE p.id = $1`, [
+        id,
+      ])) ?? null
+    );
+  }
+
+  async listar(
+    page: PageRequest,
+    filtro: FiltroPedidos,
+  ): Promise<Paginated<PedidoVista>> {
+    const params = [
+      filtro.jornadaId ?? null,
+      filtro.estados?.length ? filtro.estados : null,
+    ];
+    const [items, total] = await Promise.all([
+      rows<PedidoVista>(
+        this.db,
+        `${SELECT_VISTA} ${WHERE_LISTADO} ORDER BY p.numero_dia DESC LIMIT $3 OFFSET $4`,
+        [...params, page.limit, offsetOf(page)],
+      ),
+      one<{ n: number }>(
+        this.db,
+        `SELECT count(*)::int AS n FROM pedidos p ${WHERE_LISTADO}`,
+        params,
+      ),
+    ]);
+    return Paginated.of(items, total?.n ?? 0, page);
+  }
+
+  /* Índice parcial pedidos (creado_el) WHERE estado IN ('cocina','cobrar'). */
+  async activos(page: PageRequest): Promise<Paginated<PedidoVista>> {
+    const [items, total] = await Promise.all([
+      rows<PedidoVista>(
+        this.db,
+        `${SELECT_VISTA} WHERE p.estado IN ('cocina','cobrar') ORDER BY p.creado_el LIMIT $1 OFFSET $2`,
+        [page.limit, offsetOf(page)],
+      ),
+      one<{ n: number }>(
+        this.db,
+        `SELECT count(*)::int AS n FROM pedidos WHERE estado IN ('cocina','cobrar')`,
+      ),
+    ]);
+    return Paginated.of(items, total?.n ?? 0, page);
+  }
+
+  async marcarListo(id: string): Promise<boolean> {
+    return !!(await one(
+      this.db,
+      `UPDATE pedidos SET estado = 'cobrar', listo_el = now()
+        WHERE id = $1 AND estado = 'cocina' RETURNING id`,
+      [id],
+    ));
+  }
+
+  async anular(
+    id: string,
+    usuarioId: string,
+    motivo: string,
+  ): Promise<boolean> {
+    return !!(await one(
+      this.db,
+      `UPDATE pedidos SET estado = 'anulado', anulado_el = now(), anulado_por_id = $2, motivo_anulacion = $3
+        WHERE id = $1 AND estado <> 'anulado' RETURNING id`,
+      [id, usuarioId, motivo],
+    ));
+  }
+
+  async estadoDe(id: string): Promise<EstadoPedido | null> {
+    const r = await one<{ estado: EstadoPedido }>(
+      this.db,
+      'SELECT estado FROM pedidos WHERE id = $1',
+      [id],
+    );
+    return r?.estado ?? null;
+  }
+}

@@ -1,0 +1,78 @@
+import { Injectable } from '@nestjs/common';
+import { NotFoundError } from '../../../shared/domain/errors';
+import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
+import type {
+  Categoria,
+  FiltroPlatos,
+  NuevaCategoria,
+  NuevoPlato,
+  Plato,
+} from '../domain/catalogo';
+import { CatalogoRepository } from './catalogo.repository';
+
+const encontrado = <T>(valor: T | null | false, mensaje: string): T => {
+  if (!valor) throw new NotFoundError(mensaje);
+  return valor;
+};
+
+@Injectable()
+export class CatalogoService {
+  constructor(private readonly repo: CatalogoRepository) {}
+
+  listarCategorias(page: PageRequest): Promise<Paginated<Categoria>> {
+    return this.repo.listarCategorias(page);
+  }
+
+  crearCategoria(datos: NuevaCategoria): Promise<Categoria> {
+    return this.repo.crearCategoria(datos);
+  }
+
+  async actualizarCategoria(
+    id: string,
+    cambios: Partial<NuevaCategoria>,
+  ): Promise<Categoria> {
+    return encontrado(
+      await this.repo.actualizarCategoria(id, cambios),
+      'Categoría no encontrada',
+    );
+  }
+
+  async borrarCategoria(id: string): Promise<void> {
+    encontrado(await this.repo.borrarCategoria(id), 'Categoría no encontrada');
+  }
+
+  listarPlatos(
+    page: PageRequest,
+    filtro: FiltroPlatos,
+  ): Promise<Paginated<Plato>> {
+    return this.repo.listarPlatos(page, filtro);
+  }
+
+  async obtenerPlato(id: string): Promise<Plato> {
+    return encontrado(await this.repo.obtenerPlato(id), 'Plato no encontrado');
+  }
+
+  async crearPlato(datos: NuevoPlato): Promise<Plato> {
+    await this.exigirCategoria(datos.categoriaId);
+    return this.repo.crearPlato(datos);
+  }
+
+  async actualizarPlato(
+    id: string,
+    cambios: Partial<NuevoPlato>,
+  ): Promise<Plato> {
+    if (cambios.categoriaId) await this.exigirCategoria(cambios.categoriaId);
+    return encontrado(
+      await this.repo.actualizarPlato(id, cambios),
+      'Plato no encontrado',
+    );
+  }
+
+  async borrarPlato(id: string): Promise<void> {
+    encontrado(await this.repo.borrarPlato(id), 'Plato no encontrado');
+  }
+
+  private async exigirCategoria(id: string): Promise<void> {
+    encontrado(await this.repo.existeCategoria(id), 'La categoría no existe');
+  }
+}

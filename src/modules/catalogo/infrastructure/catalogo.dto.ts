@@ -1,0 +1,131 @@
+import {
+  IsBoolean,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { PageQueryDto } from '../../../shared/infrastructure/http/page-query.dto';
+import {
+  ToBoolean,
+  Trim,
+} from '../../../shared/infrastructure/http/transforms';
+
+const PRECIO = { maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false };
+const PRECIO_MAX = 99_999_999.99; // numeric(10,2)
+
+export class CrearCategoriaDto {
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @Length(1, 60)
+  nombre: string;
+
+  @IsOptional()
+  @IsInt()
+  orden: number = 0;
+}
+
+export class ActualizarCategoriaDto {
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @Length(1, 60)
+  nombre?: string;
+
+  @IsOptional()
+  @IsInt()
+  orden?: number;
+}
+
+export class CrearPlatoDto {
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @Length(1, 80)
+  nombre: string;
+
+  @IsUUID()
+  categoriaId: string;
+
+  @IsNumber(PRECIO)
+  @Min(0)
+  @Max(PRECIO_MAX)
+  precioUsd: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  fotoUrl: string = '';
+
+  @IsOptional()
+  @IsBoolean()
+  disponible: boolean = true;
+
+  @IsOptional()
+  @IsBoolean()
+  enTv: boolean = true;
+
+  @IsOptional()
+  @IsInt()
+  orden: number = 0;
+}
+
+export class ActualizarPlatoDto {
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @Length(1, 80)
+  nombre?: string;
+
+  @IsOptional()
+  @IsUUID()
+  categoriaId?: string;
+
+  @IsOptional()
+  @IsNumber(PRECIO)
+  @Min(0)
+  @Max(PRECIO_MAX)
+  precioUsd?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  fotoUrl?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  disponible?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  enTv?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  orden?: number;
+}
+
+export class ListarPlatosDto extends PageQueryDto {
+  @IsOptional()
+  @IsUUID()
+  categoriaId?: string;
+
+  @IsOptional()
+  @ToBoolean()
+  @IsBoolean()
+  disponible?: boolean;
+
+  @IsOptional()
+  @ToBoolean()
+  @IsBoolean()
+  enTv?: boolean;
+}
