@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { NotFoundError } from '../../../shared/domain/errors';
+import { ConflictError, NotFoundError } from '../../../shared/domain/errors';
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import {
   claveDesdeNombre,
@@ -35,6 +35,16 @@ export class MetodosPagoService {
       orden: datos.orden,
       activo: true,
     });
+  }
+
+  async eliminar(id: string): Promise<void> {
+    const pagos = await this.repo.contarPagos(id);
+    if (pagos > 0)
+      throw new ConflictError(
+        'Ese método ya tiene cobros registrados: no se puede eliminar, desactívalo para que deje de ofrecerse al cobrar',
+      );
+    const eliminado = await this.repo.eliminar(id);
+    if (!eliminado) throw new NotFoundError('Método de pago no encontrado');
   }
 
   async actualizar(

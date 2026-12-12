@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -89,6 +91,14 @@ export class MetodosPagoController {
   @Post()
   crear(@Body() dto: CrearMetodoPagoDto) {
     return this.metodos.crear(dto);
+  }
+
+  /** Solo sin cobros históricos; con cobros se desactiva (409 con el motivo). */
+  @RequirePermissions('tasa', 'cifras')
+  @Delete(':id')
+  @HttpCode(204)
+  eliminar(@Param('id', ParseUUIDPipe) id: string) {
+    return this.metodos.eliminar(id);
   }
 
   @RequirePermissions('tasa', 'cifras')

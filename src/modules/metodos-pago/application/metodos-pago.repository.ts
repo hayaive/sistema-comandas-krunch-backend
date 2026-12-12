@@ -16,4 +16,7 @@ export abstract class MetodosPagoRepository {
     id: string,
     cambios: CambiosMetodoPago,
   ): Promise<MetodoPago | null>;
+  /** Cobros históricos que usan el método: con cobros no se puede eliminar. */
+  abstract contarPagos(id: string): Promise<number>;
+  abstract eliminar(id: string): Promise<boolean>;
 }
