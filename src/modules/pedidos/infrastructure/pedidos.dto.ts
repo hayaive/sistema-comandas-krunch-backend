@@ -43,11 +43,12 @@ export class CrearPedidoDto {
   @Type(() => LineaPedidoDto)
   items: LineaPedidoDto[];
 
-  /** Nombre o n.º que escribe el mesero («Mesa 2 · Ana»). Con referencia, el pedido es «para llevar». */
-  @IsOptional()
+  /** Nombre del cliente: OBLIGATORIO (Elis, 2026-12-12) para que las comandas no se confundan. */
+  @Trim()
   @IsString()
+  @IsNotEmpty({ message: 'El nombre del cliente es obligatorio' })
   @MaxLength(80)
-  referencia: string = '';
+  referencia: string;
 
   @IsOptional()
   @IsString()
@@ -71,10 +72,11 @@ export class EditarPedidoDto {
   @Type(() => LineaEdicionDto)
   items: LineaEdicionDto[];
 
-  @IsOptional()
+  @Trim()
   @IsString()
+  @IsNotEmpty({ message: 'El nombre del cliente es obligatorio' })
   @MaxLength(80)
-  referencia: string = '';
+  referencia: string;
 
   @IsOptional()
   @IsString()
