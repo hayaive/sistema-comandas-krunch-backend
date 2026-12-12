@@ -3,6 +3,14 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.7.0] - 2026-12-12
+### Cambiado
+- El nombre del cliente (`referencia`) es OBLIGATORIO al crear y editar un pedido (orden de Elis: las comandas no se pueden confundir). Sin nombre, la API responde 400.
+
+## [1.6.0] - 2026-12-12
+### Agregado
+- `DELETE /metodos-pago/:id`: elimina un método sin cobros históricos; si ya tiene cobros responde 409 explicando que se desactiva (la historia de cobros y cierres no se toca).
+
 ## [1.5.1] - 2026-12-10
 ### Corregido
 - El reinicio de datos de prueba dejaba el sistema sin jornada abierta («No hay una jornada abierta» al vender): ahora inserta la jornada n.º 1 abierta en la misma transacción, como el seed inicial.
