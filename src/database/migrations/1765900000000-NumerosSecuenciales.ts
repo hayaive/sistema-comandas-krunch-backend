@@ -13,21 +13,23 @@ export class NumerosSecuenciales1765900000000 implements MigrationInterface {
       await queryRunner.query(
         `alter table ${tabla} add column if not exists numero bigint`,
       );
-      if (tabla === 'tasa_historial') {
-        await queryRunner.query(
-          'alter table tasa_historial disable trigger trg_tasa_historial_inmutable',
-        );
-      }
+      // pagos y tasa_historial son inmutables por trigger: se apaga solo
+      // para numerar los registros existentes y se vuelve a encender.
+      const trigger =
+        tabla === 'pagos'
+          ? 'trg_pagos_inmutables'
+          : 'trg_tasa_historial_inmutable';
+      await queryRunner.query(
+        `alter table ${tabla} disable trigger ${trigger}`,
+      );
       await queryRunner.query(
         `update ${tabla} t set numero = s.n
            from (select id, row_number() over (order by creado_el, id) as n from ${tabla}) s
           where s.id = t.id and t.numero is null`,
       );
-      if (tabla === 'tasa_historial') {
-        await queryRunner.query(
-          'alter table tasa_historial enable trigger trg_tasa_historial_inmutable',
-        );
-      }
+      await queryRunner.query(
+        `alter table ${tabla} enable trigger ${trigger}`,
+      );
       await queryRunner.query(
         `create sequence if not exists ${tabla}_numero_seq owned by ${tabla}.numero`,
       );
