@@ -3,6 +3,8 @@ export type OrigenTasa = 'semilla' | 'manual' | 'bcv';
 
 export interface TasaVista {
   id: string;
+  /** Correlativo global del registro de tasa (histórico). */
+  numero: number;
   tasa: number;
   origen: OrigenTasa;
   /** Solo en origen «manual». */
