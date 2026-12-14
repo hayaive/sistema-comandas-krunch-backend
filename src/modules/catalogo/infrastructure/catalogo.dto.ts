@@ -74,6 +74,11 @@ export class CrearPlatoDto {
   @Max(PRECIO_MAX)
   precioUsd: number;
 
+  /** Moneda del precio: 'usd' (anclado a $) o 'bs' (anclado a bolívares). */
+  @IsOptional()
+  @IsIn(['usd', 'bs'])
+  moneda: 'usd' | 'bs' = 'usd';
+
   @IsOptional()
   @IsString()
   @MaxLength(500)
@@ -109,6 +114,10 @@ export class ActualizarPlatoDto {
   @Min(0)
   @Max(PRECIO_MAX)
   precioUsd?: number;
+
+  @IsOptional()
+  @IsIn(['usd', 'bs'])
+  moneda?: 'usd' | 'bs';
 
   @IsOptional()
   @IsString()

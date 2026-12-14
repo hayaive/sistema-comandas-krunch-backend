@@ -17,6 +17,8 @@ import type {
 } from '../domain/catalogo';
 import { CategoriaEntity, PlatoEntity } from './catalogo.entities';
 
+const aPlato = (p: PlatoEntity): Plato => ({ ...p, precio: p.precioUsd });
+
 @Injectable()
 export class TypeormCatalogoRepository extends CatalogoRepository {
   private readonly categorias: Repository<CategoriaEntity>;
@@ -69,16 +71,17 @@ export class TypeormCatalogoRepository extends CatalogoRepository {
       skip: offsetOf(page),
       take: page.limit,
     });
-    return Paginated.of(items, total, page);
+    return Paginated.of(items.map(aPlato), total, page);
   }
 
-  obtenerPlato(id: string): Promise<Plato | null> {
-    return this.platos.findOneBy({ id });
+  async obtenerPlato(id: string): Promise<Plato | null> {
+    const p = await this.platos.findOneBy({ id });
+    return p ? aPlato(p) : null;
   }
 
   async crearPlato(datos: NuevoPlato): Promise<Plato> {
     const { id } = await this.platos.save(this.platos.create(datos));
-    return (await this.platos.findOneBy({ id }))!;
+    return aPlato((await this.platos.findOneBy({ id }))!);
   }
 
   async actualizarPlato(
@@ -88,7 +91,8 @@ export class TypeormCatalogoRepository extends CatalogoRepository {
     const valores = definidos(cambios);
     if (Object.keys(valores).length > 0)
       await this.platos.update({ id }, valores);
-    return this.platos.findOneBy({ id });
+    const p = await this.platos.findOneBy({ id });
+    return p ? aPlato(p) : null;
   }
 
   async borrarPlato(id: string): Promise<boolean> {
@@ -111,7 +115,7 @@ export class TypeormCatalogoRepository extends CatalogoRepository {
         `/platos/${id}/foto?v=${version}`,
       ]);
     });
-    return this.platos.findOneBy({ id });
+    return aPlato((await this.platos.findOneBy({ id }))!);
   }
 
   async borrarFotoPlato(id: string): Promise<Plato | null> {
@@ -121,7 +125,7 @@ export class TypeormCatalogoRepository extends CatalogoRepository {
       await tx.query('delete from plato_fotos where plato_id = $1', [id]);
       await tx.query("update platos set foto_url = '' where id = $1", [id]);
     });
-    return this.platos.findOneBy({ id });
+    return aPlato((await this.platos.findOneBy({ id }))!);
   }
 
   async fotoPlato(id: string): Promise<FotoPlato | null> {

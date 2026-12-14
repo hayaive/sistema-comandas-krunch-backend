@@ -11,9 +11,9 @@ import {
 } from './pedido';
 
 const platos: PlatoVendible[] = [
-  { id: 'a', nombre: 'Pepito', precioUsd: 6.5, disponible: true },
-  { id: 'b', nombre: 'Malta', precioUsd: 0.1, disponible: true },
-  { id: 'c', nombre: 'Alitas', precioUsd: 7, disponible: false },
+  { id: 'a', nombre: 'Pepito', precioUsd: 6.5, moneda: 'usd', disponible: true },
+  { id: 'b', nombre: 'Malta', precioUsd: 0.1, moneda: 'usd', disponible: true },
+  { id: 'c', nombre: 'Alitas', precioUsd: 7, moneda: 'usd', disponible: false },
 ];
 
 describe('armarPedido', () => {
@@ -32,10 +32,15 @@ describe('armarPedido', () => {
     expect(p.items[0]).toEqual({
       platoId: 'a',
       nombrePlato: 'Pepito',
+      moneda: 'usd',
+      precio: 6.5,
       precioUsd: 6.5,
+      precioBs: null,
       cantidad: 2,
       nota: 'sin cebolla',
     });
+    expect(p.totalBs).toBeNull();
+    expect(p.tasaBcv).toBeNull();
   });
 
   it('con referencia es «para llevar»', () => {
@@ -60,11 +65,61 @@ describe('armarPedido', () => {
   });
 });
 
+describe('armarPedido · moneda por plato (Elis 2026-12-14)', () => {
+  const mixtos: PlatoVendible[] = [
+    { id: 'bs', nombre: 'Chilena', precioUsd: 1000, moneda: 'bs', disponible: true },
+    { id: 'usd', nombre: 'Malta', precioUsd: 1, moneda: 'usd', disponible: true },
+  ];
+
+  it('plato Bs 1.000 fijo a tasa 939 equivale a $1.06; plato $1 equivale a Bs 939', () => {
+    const p = armarPedido(
+      [
+        { platoId: 'bs', cantidad: 1, nota: '' },
+        { platoId: 'usd', cantidad: 1, nota: '' },
+      ],
+      mixtos,
+      '',
+      '',
+      939,
+    );
+    expect(p.items[0]).toMatchObject({ moneda: 'bs', precio: 1000, precioUsd: 1.06, precioBs: 1000 });
+    expect(p.items[1]).toMatchObject({ moneda: 'usd', precio: 1, precioUsd: 1, precioBs: 939 });
+    expect(p.totalUsd).toBe(2.06);
+    expect(p.totalBs).toBe(1939);
+    expect(p.tasaBcv).toBe(939);
+  });
+
+  it('si la tasa sube a 1.000, el plato en Bs pasa a valer $1 y el de $1 pasa a Bs 1.000', () => {
+    const p = armarPedido(
+      [
+        { platoId: 'bs', cantidad: 2, nota: '' },
+        { platoId: 'usd', cantidad: 1, nota: '' },
+      ],
+      mixtos,
+      '',
+      '',
+      1000,
+    );
+    expect(p.items[0].precioUsd).toBe(1);
+    expect(p.items[1].precioBs).toBe(1000);
+    expect(p.totalUsd).toBe(3);
+    expect(p.totalBs).toBe(3000);
+  });
+
+  it('sin tasa, un plato en Bs no se vende; uno en $ sí (totalBs null)', () => {
+    expect(() =>
+      armarPedido([{ platoId: 'bs', cantidad: 1, nota: '' }], mixtos, '', '', null),
+    ).toThrow(ConflictError);
+    const p = armarPedido([{ platoId: 'usd', cantidad: 1, nota: '' }], mixtos, '', '', null);
+    expect(p.totalBs).toBeNull();
+  });
+});
+
 describe('editarPedido', () => {
   // Vendido a 6.00; hoy el Pepito vale 6.50 en el menú.
   const actuales: ItemActual[] = [
-    { id: 'i1', platoId: 'a', nombrePlato: 'Pepito viejo', precioUsd: 6 },
-    { id: 'i2', platoId: 'b', nombrePlato: 'Malta', precioUsd: 0.1 },
+    { id: 'i1', platoId: 'a', nombrePlato: 'Pepito viejo', moneda: 'usd', precio: 6, precioUsd: 6, precioBs: null },
+    { id: 'i2', platoId: 'b', nombrePlato: 'Malta', moneda: 'usd', precio: 0.1, precioUsd: 0.1, precioBs: null },
   ];
 
   it('conserva nombre/precio copiados, agrega con el precio actual, quita lo omitido y recalcula', () => {
@@ -84,14 +139,20 @@ describe('editarPedido', () => {
         id: 'i1',
         platoId: 'a',
         nombrePlato: 'Pepito viejo',
+        moneda: 'usd',
+        precio: 6,
         precioUsd: 6,
+        precioBs: null,
         cantidad: 3,
         nota: 'sin salsa',
       },
       {
         platoId: 'a',
         nombrePlato: 'Pepito',
+        moneda: 'usd',
+        precio: 6.5,
         precioUsd: 6.5,
+        precioBs: null,
         cantidad: 1,
         nota: '',
       },
@@ -160,7 +221,7 @@ describe('editarPedido', () => {
   it('un item cuyo plato se borró (plato_id null) se puede seguir editando', () => {
     const p = editarPedido(
       'cocina',
-      [{ id: 'i9', platoId: null, nombrePlato: 'Retirado', precioUsd: 2 }],
+      [{ id: 'i9', platoId: null, nombrePlato: 'Retirado', moneda: 'usd', precio: 2, precioUsd: 2, precioBs: null }],
       [{ itemId: 'i9', platoId: 'a', cantidad: 2, nota: '' }],
       platos,
       '',

@@ -6,10 +6,16 @@ export interface Categoria {
   icono: string | null;
 }
 
+export type MonedaPrecio = 'usd' | 'bs';
+
 export interface Plato {
   id: string;
   nombre: string;
   categoriaId: string;
+  /** Monto del precio EN SU MONEDA (moneda): Bs 1.000 fijo o $1 fijo (Elis 2026-12-14). */
+  precio: number;
+  moneda: MonedaPrecio;
+  /** Alias de compatibilidad = precio (monto en su moneda). */
   precioUsd: number;
   fotoUrl: string;
   disponible: boolean;
@@ -20,7 +26,7 @@ export interface Plato {
 }
 
 export type NuevaCategoria = Omit<Categoria, 'id'>;
-export type NuevoPlato = Omit<Plato, 'id' | 'creadoEl'>;
+export type NuevoPlato = Omit<Plato, 'id' | 'creadoEl' | 'precio'>;
 
 export interface FiltroPlatos {
   categoriaId?: string;

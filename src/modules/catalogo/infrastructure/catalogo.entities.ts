@@ -27,8 +27,13 @@ export class PlatoEntity {
   @Column({ name: 'categoria_id', type: 'uuid' })
   categoriaId: string;
 
-  @Column({ name: 'precio_usd', type: 'numeric', precision: 10, scale: 2 })
+  /* Monto en la moneda del plato (moneda): la columna conserva su nombre
+     histórico precio_usd; el equivalente se calcula con la tasa al vender. */
+  @Column({ name: 'precio_usd', type: 'numeric', precision: 14, scale: 2 })
   precioUsd: number;
+
+  @Column({ type: 'text', default: 'usd' })
+  moneda: 'usd' | 'bs';
 
   @Column({ name: 'foto_url', type: 'text' })
   fotoUrl: string;

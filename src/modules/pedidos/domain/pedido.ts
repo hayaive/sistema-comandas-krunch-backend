@@ -3,7 +3,9 @@ import {
   InvalidInputError,
   NotFoundError,
 } from '../../../shared/domain/errors';
-import { aCentavos, deCentavos } from '../../../shared/domain/money';
+import { aCentavos, bsAUsd, deCentavos, usdABs } from '../../../shared/domain/money';
+
+export type MonedaPrecio = 'usd' | 'bs';
 
 export const ESTADOS_PEDIDO = [
   'cocina',
@@ -23,7 +25,9 @@ export interface LineaPedido {
 export interface PlatoVendible {
   id: string;
   nombre: string;
+  /** Monto en su moneda. */
   precioUsd: number;
+  moneda: MonedaPrecio;
   disponible: boolean;
 }
 
@@ -31,7 +35,14 @@ export interface PlatoVendible {
 export interface ItemNuevo {
   platoId: string;
   nombrePlato: string;
+  /** Moneda en que se fijó el precio del plato al vender. */
+  moneda: MonedaPrecio;
+  /** Precio en su moneda (snapshot). */
+  precio: number;
+  /** Equivalente en $ con la tasa del pedido (snapshot). */
   precioUsd: number;
+  /** Equivalente en Bs con la tasa del pedido; null si no había tasa. */
+  precioBs: number | null;
   cantidad: number;
   nota: string;
 }
@@ -41,6 +52,10 @@ export interface PedidoNuevo {
   referencia: string;
   notaGeneral: string;
   totalUsd: number;
+  /** Total en Bs con la tasa del pedido; null si no había tasa registrada. */
+  totalBs: number | null;
+  /** Tasa vigente al crear/editar el pedido (snapshot para el histórico). */
+  tasaBcv: number | null;
   items: ItemNuevo[];
 }
 
@@ -54,6 +69,8 @@ export interface PedidoVista {
   referencia: string;
   notaGeneral: string;
   totalUsd: number;
+  totalBs: number | null;
+  tasaBcv: number | null;
   creadoEl: Date;
   listoEl: Date | null;
   cobradoEl: Date | null;
@@ -85,21 +102,29 @@ export function armarPedido(
   platos: PlatoVendible[],
   referencia: string,
   notaGeneral: string,
+  tasaBcv: number | null = null,
 ): PedidoNuevo {
   if (lineas.length === 0)
     throw new InvalidInputError('El pedido no tiene platos');
   const porId = new Map(platos.map((p) => [p.id, p]));
   let totalCentavos = 0;
+  let totalBsCentavos = 0;
   const items = lineas.map((l): ItemNuevo => {
     const plato = porId.get(l.platoId);
     if (!plato) throw new NotFoundError(`El plato ${l.platoId} no existe`);
     if (!plato.disponible)
       throw new ConflictError(`«${plato.nombre}» no está disponible`);
-    totalCentavos += aCentavos(plato.precioUsd) * l.cantidad;
+    const eq = equivalentes(plato.precioUsd, plato.moneda, tasaBcv, plato.nombre);
+    totalCentavos += aCentavos(eq.precioUsd) * l.cantidad;
+    if (eq.precioBs !== null)
+      totalBsCentavos += aCentavos(eq.precioBs) * l.cantidad;
     return {
       platoId: plato.id,
       nombrePlato: plato.nombre,
-      precioUsd: plato.precioUsd,
+      moneda: plato.moneda,
+      precio: plato.precioUsd,
+      precioUsd: eq.precioUsd,
+      precioBs: eq.precioBs,
       cantidad: l.cantidad,
       nota: l.nota.trim(),
     };
@@ -107,7 +132,33 @@ export function armarPedido(
   return {
     ...encabezado(referencia, notaGeneral),
     totalUsd: deCentavos(totalCentavos),
+    totalBs: tasaBcv === null ? null : deCentavos(totalBsCentavos),
+    tasaBcv,
     items,
+  };
+}
+
+/**
+ * Equivalentes de un precio según su moneda y la tasa del momento:
+ * plato Bs 1.000 fijo a tasa 939 = $1.06; plato $1 fijo a tasa 939 = Bs 939.
+ * Sin tasa, un plato en Bs no se puede vender (no hay equivalente en $).
+ */
+export function equivalentes(
+  precio: number,
+  moneda: MonedaPrecio,
+  tasaBcv: number | null,
+  nombrePlato = 'El plato',
+): { precioUsd: number; precioBs: number | null } {
+  if (moneda === 'bs') {
+    if (tasaBcv === null || tasaBcv <= 0)
+      throw new ConflictError(
+        `«${nombrePlato}» tiene precio en bolívares y no hay tasa BCV registrada para convertirlo`,
+      );
+    return { precioUsd: bsAUsd(precio, tasaBcv), precioBs: precio };
+  }
+  return {
+    precioUsd: precio,
+    precioBs: tasaBcv === null ? null : usdABs(precio, tasaBcv),
   };
 }
 
@@ -135,7 +186,10 @@ export interface ItemActual {
   id: string;
   platoId: string | null;
   nombrePlato: string;
+  moneda: MonedaPrecio;
+  precio: number;
   precioUsd: number;
+  precioBs: number | null;
 }
 
 export interface PedidoEditado extends Omit<PedidoNuevo, 'items'> {
@@ -158,6 +212,8 @@ export function editarPedido(
   platos: PlatoVendible[],
   referencia: string,
   notaGeneral: string,
+  tasaBcv: number | null = null,
+  tasaOriginal: number | null = null,
 ): PedidoEditado {
   if (!ESTADOS_EDITABLES.includes(estado)) {
     throw new ConflictError(
@@ -171,10 +227,12 @@ export function editarPedido(
   const usados = new Set<string>();
   const nuevos = lineas.filter((l) => !l.itemId);
   const base = nuevos.length
-    ? armarPedido(nuevos, platos, referencia, notaGeneral).items
+    ? armarPedido(nuevos, platos, referencia, notaGeneral, tasaBcv).items
     : [];
   let n = 0;
   let totalCentavos = 0;
+  let totalBsCentavos = 0;
+  let hayBs = false;
   const items = lineas.map((l) => {
     let item: PedidoEditado['items'][number];
     if (!l.itemId) {
@@ -194,17 +252,27 @@ export function editarPedido(
         id: actual.id,
         platoId: actual.platoId,
         nombrePlato: actual.nombrePlato,
+        moneda: actual.moneda,
+        precio: actual.precio,
         precioUsd: actual.precioUsd,
+        precioBs: actual.precioBs,
         cantidad: l.cantidad,
         nota: l.nota.trim(),
       };
     }
     totalCentavos += aCentavos(item.precioUsd) * item.cantidad;
+    if (item.precioBs !== null) {
+      hayBs = true;
+      totalBsCentavos += aCentavos(item.precioBs) * item.cantidad;
+    }
     return item;
   });
   return {
     ...encabezado(referencia, notaGeneral),
     totalUsd: deCentavos(totalCentavos),
+    totalBs: hayBs ? deCentavos(totalBsCentavos) : null,
+    // Con items nuevos manda la tasa de hoy; sin ellos se conserva la original.
+    tasaBcv: nuevos.length ? tasaBcv : (tasaOriginal ?? tasaBcv),
     items,
   };
 }

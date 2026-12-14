@@ -22,7 +22,7 @@ import type {
 // pedido_items no tiene columna de orden: los items salen por nombre.
 const SELECT_VISTA = `
   SELECT p.id, p.jornada_id AS "jornadaId", j.numero AS "jornadaNumero", p.numero_dia AS "numeroDia",
-         p.estado, p.tipo, p.referencia, p.nota_general AS "notaGeneral", p.total_usd AS "totalUsd",
+         p.estado, p.tipo, p.referencia, p.nota_general AS "notaGeneral", p.total_usd AS "totalUsd", p.total_bs AS "totalBs", p.tasa_bcv AS "tasaBcv",
          p.creado_el AS "creadoEl", p.listo_el AS "listoEl", p.cobrado_el AS "cobradoEl",
          p.anulado_el AS "anuladoEl", p.motivo_anulacion AS "motivoAnulacion",
          json_build_object('id', t.id, 'nombre', t.nombre) AS "tomadoPor",
@@ -36,7 +36,8 @@ const SELECT_VISTA = `
                      'montoUsd', pg.monto_usd, 'montoBs', pg.monto_bs, 'tasaBcv', pg.tasa_bcv,
                      'creadoEl', pg.creado_el) END AS pago,
          coalesce((SELECT json_agg(json_build_object('id', i.id, 'platoId', i.plato_id,
-                            'nombrePlato', i.nombre_plato, 'precioUsd', i.precio_usd,
+                            'nombrePlato', i.nombre_plato, 'moneda', i.moneda, 'precio', i.precio,
+                            'precioUsd', i.precio_usd, 'precioBs', i.precio_bs,
                             'cantidad', i.cantidad, 'nota', i.nota) ORDER BY i.nombre_plato, i.id)
                      FROM pedido_items i WHERE i.pedido_id = p.id), '[]') AS items
     FROM pedidos p
@@ -61,9 +62,17 @@ export class TypeormPedidosRepository extends PedidosRepository {
   platosPorIds(ids: string[]): Promise<PlatoVendible[]> {
     return rows<PlatoVendible>(
       this.db,
-      `SELECT id, nombre, precio_usd AS "precioUsd", disponible FROM platos WHERE id = ANY($1::uuid[])`,
+      `SELECT id, nombre, precio_usd AS "precioUsd", moneda, disponible FROM platos WHERE id = ANY($1::uuid[])`,
       [ids],
     );
+  }
+
+  async tasaVigente(): Promise<number | null> {
+    const r = await one<{ tasa: number }>(
+      this.db,
+      'SELECT tasa FROM tasa_historial ORDER BY creado_el DESC LIMIT 1',
+    );
+    return r?.tasa ?? null;
   }
 
   crear(pedido: PedidoNuevo, tomadoPorId: string): Promise<string | null> {
@@ -80,8 +89,8 @@ export class TypeormPedidosRepository extends PedidosRepository {
 
       const creado = await one<{ id: string }>(
         m,
-        `INSERT INTO pedidos (jornada_id, numero_dia, tipo, referencia, nota_general, tomado_por_id, total_usd)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        `INSERT INTO pedidos (jornada_id, numero_dia, tipo, referencia, nota_general, tomado_por_id, total_usd, total_bs, tasa_bcv)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
         [
           jornada.id,
           jornada.numero,
@@ -90,17 +99,22 @@ export class TypeormPedidosRepository extends PedidosRepository {
           pedido.notaGeneral,
           tomadoPorId,
           pedido.totalUsd,
+          pedido.totalBs,
+          pedido.tasaBcv,
         ],
       );
       const items = pedido.items;
       await m.query(
-        `INSERT INTO pedido_items (pedido_id, plato_id, nombre_plato, precio_usd, cantidad, nota)
-         SELECT $1, * FROM unnest($2::uuid[], $3::text[], $4::numeric[], $5::int[], $6::text[])`,
+        `INSERT INTO pedido_items (pedido_id, plato_id, nombre_plato, moneda, precio, precio_usd, precio_bs, cantidad, nota)
+         SELECT $1, * FROM unnest($2::uuid[], $3::text[], $4::text[], $5::numeric[], $6::numeric[], $7::numeric[], $8::int[], $9::text[])`,
         [
           creado!.id,
           items.map((i) => i.platoId),
           items.map((i) => i.nombrePlato),
+          items.map((i) => i.moneda),
+          items.map((i) => i.precio),
           items.map((i) => i.precioUsd),
+          items.map((i) => i.precioBs),
           items.map((i) => i.cantidad),
           items.map((i) => i.nota),
         ],
@@ -181,22 +195,30 @@ export class TypeormPedidosRepository extends PedidosRepository {
   editar(
     id: string,
     usuarioId: string,
-    editar: (estado: EstadoPedido, items: ItemActual[]) => PedidoEditado,
+    editar: (
+      estado: EstadoPedido,
+      items: ItemActual[],
+      tasaOriginal: number | null,
+    ) => PedidoEditado,
   ): Promise<boolean> {
     return this.db.transaction(async (m) => {
-      const pedido = await one<{ estado: EstadoPedido }>(
+      const pedido = await one<{
+        estado: EstadoPedido;
+        tasaBcv: number | null;
+      }>(
         m,
-        'SELECT estado FROM pedidos WHERE id = $1 FOR UPDATE',
+        'SELECT estado, tasa_bcv AS "tasaBcv" FROM pedidos WHERE id = $1 FOR UPDATE',
         [id],
       );
       if (!pedido) return false;
       const actuales = await rows<ItemActual>(
         m,
-        `SELECT id, plato_id AS "platoId", nombre_plato AS "nombrePlato", precio_usd AS "precioUsd"
+        `SELECT id, plato_id AS "platoId", nombre_plato AS "nombrePlato", moneda,
+                precio, precio_usd AS "precioUsd", precio_bs AS "precioBs"
            FROM pedido_items WHERE pedido_id = $1`,
         [id],
       );
-      const p = editar(pedido.estado, actuales);
+      const p = editar(pedido.estado, actuales, pedido.tasaBcv);
       const quedan = p.items.filter((i) => i.id);
       const nuevos = p.items.filter((i) => !i.id);
 
@@ -218,13 +240,16 @@ export class TypeormPedidosRepository extends PedidosRepository {
         );
       if (nuevos.length)
         await m.query(
-          `INSERT INTO pedido_items (pedido_id, plato_id, nombre_plato, precio_usd, cantidad, nota)
-           SELECT $1, * FROM unnest($2::uuid[], $3::text[], $4::numeric[], $5::int[], $6::text[])`,
+          `INSERT INTO pedido_items (pedido_id, plato_id, nombre_plato, moneda, precio, precio_usd, precio_bs, cantidad, nota)
+           SELECT $1, * FROM unnest($2::uuid[], $3::text[], $4::text[], $5::numeric[], $6::numeric[], $7::numeric[], $8::int[], $9::text[])`,
           [
             id,
             nuevos.map((i) => i.platoId),
             nuevos.map((i) => i.nombrePlato),
+            nuevos.map((i) => i.moneda),
+            nuevos.map((i) => i.precio),
             nuevos.map((i) => i.precioUsd),
+            nuevos.map((i) => i.precioBs),
             nuevos.map((i) => i.cantidad),
             nuevos.map((i) => i.nota),
           ],
@@ -232,9 +257,18 @@ export class TypeormPedidosRepository extends PedidosRepository {
       // No toca jornada, numero_dia, estado, creado_el ni tomado_por_id.
       await m.query(
         `UPDATE pedidos SET tipo = $2, referencia = $3, nota_general = $4, total_usd = $5,
-                editado_el = now(), editado_por_id = $6
+                total_bs = $6, tasa_bcv = $7, editado_el = now(), editado_por_id = $8
           WHERE id = $1`,
-        [id, p.tipo, p.referencia, p.notaGeneral, p.totalUsd, usuarioId],
+        [
+          id,
+          p.tipo,
+          p.referencia,
+          p.notaGeneral,
+          p.totalUsd,
+          p.totalBs,
+          p.tasaBcv,
+          usuarioId,
+        ],
       );
       return true;
     });
