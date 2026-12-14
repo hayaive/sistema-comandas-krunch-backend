@@ -28,7 +28,8 @@ export class PedidosService {
     const platos = await this.repo.platosPorIds([
       ...new Set(lineas.map((l) => l.platoId)),
     ]);
-    const pedido = armarPedido(lineas, platos, referencia, notaGeneral);
+    const tasa = await this.repo.tasaVigente();
+    const pedido = armarPedido(lineas, platos, referencia, notaGeneral, tasa);
     const id = await this.repo.crear(pedido, usuarioId);
     if (!id) throw new ConflictError('No hay una jornada abierta');
     return this.obtener(id);
@@ -46,8 +47,21 @@ export class PedidosService {
       ...new Set(lineas.filter((l) => !l.itemId).map((l) => l.platoId)),
     ];
     const platos = ids.length ? await this.repo.platosPorIds(ids) : [];
-    const existe = await this.repo.editar(id, usuarioId, (estado, items) =>
-      editarPedido(estado, items, lineas, platos, referencia, notaGeneral),
+    const tasa = await this.repo.tasaVigente();
+    const existe = await this.repo.editar(
+      id,
+      usuarioId,
+      (estado, items, tasaOriginal) =>
+        editarPedido(
+          estado,
+          items,
+          lineas,
+          platos,
+          referencia,
+          notaGeneral,
+          tasa,
+          tasaOriginal,
+        ),
     );
     if (!existe) throw new NotFoundError('Pedido no encontrado');
     return this.obtener(id);

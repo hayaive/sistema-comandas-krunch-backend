@@ -32,6 +32,9 @@ export interface Cartelera {
 export interface PlatoTv {
   id: string;
   nombre: string;
+  /** Monto en su moneda + moneda; precioUsd es alias de compatibilidad. */
+  precio: number;
+  moneda: 'usd' | 'bs';
   precioUsd: number;
   fotoUrl: string;
   disponible: boolean;

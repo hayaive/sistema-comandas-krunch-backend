@@ -16,6 +16,8 @@ export interface FiltroPedidos {
 
 export abstract class PedidosRepository {
   abstract platosPorIds(ids: string[]): Promise<PlatoVendible[]>;
+  /** Tasa BCV vigente para convertir precios en Bs; null si no hay registro. */
+  abstract tasaVigente(): Promise<number | null>;
   /**
    * Asigna el correlativo atómico de la jornada abierta e inserta pedido + items
    * en una transacción. null = no hay jornada abierta.
@@ -47,7 +49,11 @@ export abstract class PedidosRepository {
   abstract editar(
     id: string,
     usuarioId: string,
-    editar: (estado: EstadoPedido, items: ItemActual[]) => PedidoEditado,
+    editar: (
+      estado: EstadoPedido,
+      items: ItemActual[],
+      tasaOriginal: number | null,
+    ) => PedidoEditado,
   ): Promise<boolean>;
   abstract estadoDe(id: string): Promise<EstadoPedido | null>;
 }

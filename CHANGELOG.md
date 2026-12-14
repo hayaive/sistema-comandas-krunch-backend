@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.11.0] - 2026-12-14
+### Añadido
+- Moneda por plato (pedido de Elis): cada plato fija su precio en dólares o en bolívares (`platos.moneda`, editable en su ficha). Al vender, el item guarda moneda, precio y equivalentes en $ y Bs con la tasa del momento, y el pedido guarda `total_bs` y `tasa_bcv` para el histórico. Plato Bs 1.000 a tasa 939 equivale a $1.06; plato $1 a tasa 939 equivale a Bs 939. Migración `MonedaPlato1766000000000` con backfill de ventas existentes (tasa del pago o la vigente al crearse).
+
 ## [1.10.0] - 2026-12-14
 ### Añadido
 - `DELETE /usuarios/:id` (permiso usuarios): elimina usuarios sin historial. Si firmó pedidos, cobros, cierres o cambios de tasa responde 409 (desactivar en su lugar); nadie se elimina a sí mismo ni se deja el sistema sin administrador activo (pedido de Elis).

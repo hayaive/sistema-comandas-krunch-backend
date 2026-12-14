@@ -7,8 +7,9 @@ function setup() {
     platosPorIds: jest
       .fn()
       .mockResolvedValue([
-        { id: 'a', nombre: 'Pepito', precioUsd: 6.5, disponible: true },
+        { id: 'a', nombre: 'Pepito', precioUsd: 6.5, moneda: 'usd', disponible: true },
       ]),
+    tasaVigente: jest.fn().mockResolvedValue(939),
     crear: jest.fn().mockResolvedValue('p1'),
     obtener: jest.fn().mockResolvedValue({ id: 'p1', numeroDia: 7 }),
     listar: jest.fn(),

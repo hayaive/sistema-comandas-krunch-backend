@@ -44,13 +44,23 @@ export interface VentaHistorial {
   estado: string;
   referencia: string;
   totalUsd: number;
+  /** Total en Bs y tasa guardados en el pedido al vender (histórico). */
+  totalBs: number | null;
+  tasaBcv: number | null;
   creadoEl: string;
   cobradoEl: string | null;
   anuladoEl: string | null;
   motivoAnulacion: string | null;
   tomadoPor: { id: string; nombre: string };
   anuladoPor: { id: string; nombre: string } | null;
-  items: { nombrePlato: string; precioUsd: number; cantidad: number }[];
+  items: {
+    nombrePlato: string;
+    moneda: Moneda;
+    precio: number;
+    precioUsd: number;
+    precioBs: number | null;
+    cantidad: number;
+  }[];
   pagos: {
     numero: number;
     metodo: string;

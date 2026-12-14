@@ -142,14 +142,15 @@ export class TypeormPagosRepository extends PagosRepository {
     return rows<VentaHistorial>(
       this.db,
       `SELECT p.id, j.numero AS "jornadaNumero", p.numero_dia AS "numeroDia",
-              p.estado, p.referencia, p.total_usd AS "totalUsd",
+              p.estado, p.referencia, p.total_usd AS "totalUsd", p.total_bs AS "totalBs", p.tasa_bcv AS "tasaBcv",
               p.creado_el AS "creadoEl", p.cobrado_el AS "cobradoEl",
               p.anulado_el AS "anuladoEl", p.motivo_anulacion AS "motivoAnulacion",
               json_build_object('id', t.id, 'nombre', t.nombre) AS "tomadoPor",
               CASE WHEN a.id IS NULL THEN NULL
                    ELSE json_build_object('id', a.id, 'nombre', a.nombre) END AS "anuladoPor",
               coalesce((SELECT json_agg(json_build_object('nombrePlato', i.nombre_plato,
-                                  'precioUsd', i.precio_usd, 'cantidad', i.cantidad)
+                                  'moneda', i.moneda, 'precio', i.precio, 'precioUsd', i.precio_usd,
+                                  'precioBs', i.precio_bs, 'cantidad', i.cantidad)
                                   ORDER BY i.nombre_plato, i.id)
                           FROM pedido_items i WHERE i.pedido_id = p.id), '[]') AS items,
               coalesce((SELECT json_agg(json_build_object('numero', pg.numero,

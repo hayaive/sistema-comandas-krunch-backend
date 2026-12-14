@@ -102,7 +102,7 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
     return rows(
       this.db,
       `SELECT s.id, s.titulo,
-              coalesce(json_agg(json_build_object('id', p.id, 'nombre', p.nombre, 'precioUsd', p.precio_usd,
+              coalesce(json_agg(json_build_object('id', p.id, 'nombre', p.nombre, 'precio', p.precio_usd, 'moneda', p.moneda, 'precioUsd', p.precio_usd,
                                                   'fotoUrl', p.foto_url, 'disponible', p.disponible)
                                 ORDER BY sp.orden) FILTER (WHERE p.id IS NOT NULL), '[]') AS platos
          FROM cartelera_secciones s
