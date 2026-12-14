@@ -86,4 +86,8 @@ export class PagosService {
   ): Promise<Paginated<PagoVista>> {
     return this.repo.listarPorJornada(page, jornadaId);
   }
+
+  historialVentas(desde: string, hasta: string) {
+    return this.repo.historialVentas(desde, hasta);
+  }
 }

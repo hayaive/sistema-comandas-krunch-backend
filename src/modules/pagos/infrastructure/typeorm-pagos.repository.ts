@@ -12,7 +12,7 @@ import {
   type MetodoCobro,
   PagosRepository,
 } from '../application/pagos.repository';
-import type { CalculoPago, PagoVista } from '../domain/pago';
+import type { CalculoPago, PagoVista, VentaHistorial } from '../domain/pago';
 
 const SELECT_VISTA = `
   SELECT pg.id, pg.numero, pg.pedido_id AS "pedidoId", pe.numero_dia AS "numeroDia",
@@ -133,5 +133,42 @@ export class TypeormPagosRepository extends PagosRepository {
       ),
     ]);
     return Paginated.of(items, total?.n ?? 0, page);
+  }
+
+  async historialVentas(
+    desde: string,
+    hasta: string,
+  ): Promise<VentaHistorial[]> {
+    return rows<VentaHistorial>(
+      this.db,
+      `SELECT p.id, j.numero AS "jornadaNumero", p.numero_dia AS "numeroDia",
+              p.estado, p.referencia, p.total_usd AS "totalUsd",
+              p.creado_el AS "creadoEl", p.cobrado_el AS "cobradoEl",
+              p.anulado_el AS "anuladoEl", p.motivo_anulacion AS "motivoAnulacion",
+              json_build_object('id', t.id, 'nombre', t.nombre) AS "tomadoPor",
+              CASE WHEN a.id IS NULL THEN NULL
+                   ELSE json_build_object('id', a.id, 'nombre', a.nombre) END AS "anuladoPor",
+              coalesce((SELECT json_agg(json_build_object('nombrePlato', i.nombre_plato,
+                                  'precioUsd', i.precio_usd, 'cantidad', i.cantidad)
+                                  ORDER BY i.nombre_plato, i.id)
+                          FROM pedido_items i WHERE i.pedido_id = p.id), '[]') AS items,
+              coalesce((SELECT json_agg(json_build_object('numero', pg.numero,
+                                  'metodo', m.nombre, 'montoUsd', pg.monto_usd,
+                                  'montoBs', pg.monto_bs, 'tasaBcv', pg.tasa_bcv,
+                                  'cobradoPor', u.nombre, 'creadoEl', pg.creado_el)
+                                  ORDER BY pg.numero)
+                          FROM pagos pg
+                          JOIN metodos_pago m ON m.id = pg.metodo_id
+                          JOIN usuarios u ON u.id = pg.cobrado_por_id
+                         WHERE pg.pedido_id = p.id), '[]') AS pagos
+         FROM pedidos p
+         JOIN jornadas j ON j.id = p.jornada_id
+         JOIN usuarios t ON t.id = p.tomado_por_id
+         LEFT JOIN usuarios a ON a.id = p.anulado_por_id
+        WHERE p.creado_el >= $1::timestamptz AND p.creado_el < $2::timestamptz
+        ORDER BY p.creado_el DESC
+        LIMIT 1000`,
+      [desde, hasta],
+    );
   }
 }

@@ -14,6 +14,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsNumber,
+  IsISO8601,
   IsOptional,
   IsUUID,
   Max,
@@ -54,6 +55,14 @@ export class CobrarDto {
   pagos?: ParteCobroDto[];
 }
 
+export class HistorialVentasDto {
+  @IsISO8601()
+  desde: string;
+
+  @IsISO8601()
+  hasta: string;
+}
+
 export class ListarPagosDto extends PageQueryDto {
   /** Por defecto, la jornada actual. */
   @IsOptional()
@@ -85,5 +94,12 @@ export class PagosController {
   @Get('pagos')
   listar(@Query() query: ListarPagosDto) {
     return this.pagos.listarPorJornada(query, query.jornadaId);
+  }
+
+  /** Histórico de ventas por fechas: pedidos completos con su detalle. */
+  @RequirePermissions('cifras')
+  @Get('ventas/historial')
+  historial(@Query() query: HistorialVentasDto) {
+    return this.pagos.historialVentas(query.desde, query.hasta);
   }
 }

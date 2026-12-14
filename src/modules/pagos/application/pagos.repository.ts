@@ -1,5 +1,5 @@
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
-import type { CalculoPago, Moneda, PagoVista } from '../domain/pago';
+import type { CalculoPago, Moneda, PagoVista, VentaHistorial } from '../domain/pago';
 
 export interface MetodoCobro {
   id: string;
@@ -32,4 +32,9 @@ export abstract class PagosRepository {
     page: PageRequest,
     jornadaId?: string,
   ): Promise<Paginated<PagoVista>>;
+  /** Histórico de ventas por rango de fechas (pedidos completos). */
+  abstract historialVentas(
+    desde: string,
+    hasta: string,
+  ): Promise<VentaHistorial[]>;
 }

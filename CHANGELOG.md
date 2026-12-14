@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.9.0] - 2026-12-14
+### Añadido
+- `GET /ventas/historial?desde&hasta` (permiso cifras): histórico de ventas por rango de fechas con el pedido completo — ítems, cobros por método, anulación con motivo y responsables (pedido de Elis).
+
 ## [1.8.1] - 2026-12-14
 ### Corregido
 - La migración de números secuenciales fallaba en producción: el trigger de inmutabilidad de `pagos` bloqueaba numerar los cobros existentes. Ahora se apaga durante la migración y se vuelve a encender (igual que ya se hacía con la tasa).

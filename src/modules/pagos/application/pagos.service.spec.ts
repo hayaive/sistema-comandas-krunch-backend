@@ -19,6 +19,7 @@ function setup(
     transaccionCobro: jest.fn((fn: (t: CobroTx) => Promise<unknown>) => fn(tx)),
     obtener: jest.fn().mockResolvedValue({ id: 'pago1' }),
     listarPorJornada: jest.fn(),
+    historialVentas: jest.fn(),
   } as unknown as PagosRepository;
   return { tx, service: new PagosService(repo) };
 }
