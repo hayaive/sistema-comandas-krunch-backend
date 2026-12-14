@@ -19,10 +19,13 @@ export class PagosService {
   constructor(private readonly repo: PagosRepository) {}
 
   /**
-   * Cobro simple (una parte sin monto = total) o mixto (varias partes cuyos
-   * montos suman el total exacto). Solo desde «cobrar» (cocina → cobrar →
-   * pagado). Cada pago guarda la tasa vigente de ese instante y su monto en
-   * Bs, congelados; el desglose del cierre suma por método.
+   * Cobro simple (una parte; sin monto = total exacto, compatibilidad) o
+   * mixto (varias partes). Regla de Elis: si lo recibido no alcanza el
+   * total se rechaza (no se cobra incompleto); si lo supera, el excedente
+   * es el vuelto y queda registrado en la ÚLTIMA parte (la que completó el
+   * cobro). Solo desde «cobrar» (cocina → cobrar → pagado). Cada pago
+   * guarda lo recibido, la tasa vigente de ese instante y su monto en Bs,
+   * congelados; el cierre suma el neto (recibido - vuelto) por método.
    */
   async cobrar(
     pedidoId: string,
@@ -58,19 +61,26 @@ export class PagosService {
       if (montos.some((m) => m <= 0))
         throw new InvalidInputError('Cada parte del pago mixto debe ser mayor que cero');
       const suma = montos.reduce((a, b) => a + b, 0);
-      if (suma !== totalCent)
+      if (suma < totalCent)
         throw new InvalidInputError(
-          `Las partes suman ${(suma / 100).toFixed(2)} y el total es ${pedido.totalUsd.toFixed(2)}`,
+          `Faltan $${((totalCent - suma) / 100).toFixed(2)} para completar el total de $${pedido.totalUsd.toFixed(2)}; no se puede cobrar incompleto`,
         );
+      const excedenteCent = suma - totalCent;
       const tasa = await tx.tasaVigente();
       const ids: string[] = [];
       for (const [i, parte] of partes.entries()) {
+        const vueltoUsd = i === partes.length - 1 ? excedenteCent / 100 : 0;
         ids.push(
           await tx.insertarPago({
             pedidoId,
             metodoId: parte.metodoId,
             cobradoPorId: usuarioId,
-            ...calcularPago(montos[i] / 100, metodos.get(parte.metodoId)!.moneda, tasa),
+            ...calcularPago(
+              montos[i] / 100,
+              metodos.get(parte.metodoId)!.moneda,
+              tasa,
+              vueltoUsd,
+            ),
           }),
         );
       }

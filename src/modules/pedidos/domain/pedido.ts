@@ -87,6 +87,8 @@ export interface PedidoVista {
     montoUsd: number;
     montoBs: number | null;
     tasaBcv: number;
+    vueltoUsd: number;
+    vueltoBs: number | null;
     creadoEl: string;
   } | null;
   items: (ItemNuevo & { id: string; platoId: string | null })[];

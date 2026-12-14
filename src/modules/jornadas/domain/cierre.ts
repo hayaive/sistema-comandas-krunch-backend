@@ -7,8 +7,12 @@ export type Moneda = 'usd' | 'bs';
 export interface PagoCobrado {
   metodo: string;
   moneda: Moneda;
+  /** Lo recibido en esta parte. */
   montoUsd: number;
   montoBs: number | null;
+  /** Excedente devuelto al cliente (solo en la última parte del cobro). */
+  vueltoUsd: number;
+  vueltoBs: number | null;
 }
 
 /** Snapshot congelado en `jornadas.desglose_metodos` (nombre del método tal como era ese día). */
@@ -47,7 +51,10 @@ export function asegurarSinPendientes(pendientes: number): void {
   }
 }
 
-/** Totales del cierre en centavos, agrupados por (método, moneda). Solo entran pedidos «pagado». */
+/** Totales del cierre en centavos, agrupados por (método, moneda). Solo entran
+ * pedidos «pagado». El ingreso es el NETO (recibido - vuelto): el vuelto no es
+ * venta. En Bs el vuelto solo resta en métodos en Bs (como montoBs, que en
+ * métodos $ es null y el desglose muestra 0). */
 export function calcularCierre(pagos: PagoCobrado[]): ResumenCierre {
   const grupos = new Map<
     string,
@@ -70,10 +77,13 @@ export function calcularCierre(pagos: PagoCobrado[]): ResumenCierre {
       bs: 0,
     };
     g.cantidad += 1;
-    g.usd += aCentavos(p.montoUsd);
-    g.bs += aCentavos(p.montoBs ?? 0);
+    const netoUsd = aCentavos(p.montoUsd) - aCentavos(p.vueltoUsd);
+    g.usd += netoUsd;
+    g.bs +=
+      aCentavos(p.montoBs ?? 0) -
+      (p.moneda === 'bs' ? aCentavos(p.vueltoBs ?? 0) : 0);
     grupos.set(clave, g);
-    totalCentavos += aCentavos(p.montoUsd);
+    totalCentavos += netoUsd;
   }
   const desglose = [...grupos.values()]
     .sort((a, b) => b.usd - a.usd || a.metodo.localeCompare(b.metodo))

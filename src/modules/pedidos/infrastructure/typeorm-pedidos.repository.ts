@@ -34,6 +34,7 @@ const SELECT_VISTA = `
          CASE WHEN pg.id IS NULL THEN NULL
               ELSE json_build_object('id', pg.id, 'metodo', m.nombre, 'moneda', m.moneda,
                      'montoUsd', pg.monto_usd, 'montoBs', pg.monto_bs, 'tasaBcv', pg.tasa_bcv,
+                     'vueltoUsd', pg.vuelto_usd, 'vueltoBs', pg.vuelto_bs,
                      'creadoEl', pg.creado_el) END AS pago,
          coalesce((SELECT json_agg(json_build_object('id', i.id, 'platoId', i.plato_id,
                             'nombrePlato', i.nombre_plato, 'moneda', i.moneda, 'precio', i.precio,

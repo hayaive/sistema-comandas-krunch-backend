@@ -40,15 +40,25 @@ export class ParteCobroDto {
 }
 
 export class CobrarDto {
-  /** Cobro simple: un método por el total. */
+  /** Cobro simple: un método (con montoUsd = lo recibido; sin él, el total). */
   @IsOptional()
   @IsUUID()
   metodoId?: string;
 
-  /** Pago mixto: partes por método que suman el total exacto. */
+  /** Lo recibido en el cobro simple; si supera el total, el excedente es vuelto. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(99_999_999.99)
+  montoUsd?: number;
+
+  /**
+   * Partes por método (mixto, o una sola con lo recibido). La suma debe
+   * alcanzar el total; el excedente queda como vuelto en la última parte.
+   */
   @IsOptional()
   @IsArray()
-  @ArrayMinSize(2)
+  @ArrayMinSize(1)
   @ArrayMaxSize(6)
   @ValidateNested({ each: true })
   @Type(() => ParteCobroDto)
@@ -84,7 +94,10 @@ export class PagosController {
   ) {
     return this.pagos.cobrar(
       pedidoId,
-      dto.pagos ?? (dto.metodoId ? [{ metodoId: dto.metodoId }] : []),
+      dto.pagos ??
+        (dto.metodoId
+          ? [{ metodoId: dto.metodoId, montoUsd: dto.montoUsd }]
+          : []),
       sesion.usuarioId,
     );
   }

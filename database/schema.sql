@@ -259,8 +259,12 @@ create table pagos (
   -- Pago mixto: una fila por parte; el freno al doble cobro es el estado del pedido.
   pedido_id       uuid not null references pedidos(id) on delete restrict,
   metodo_id       uuid not null references metodos_pago(id) on delete restrict,
-  monto_usd       numeric(10,2) not null check (monto_usd >= 0),
+  monto_usd       numeric(10,2) not null check (monto_usd >= 0),  -- lo RECIBIDO en esta parte
   monto_bs        numeric(14,2) check (monto_bs >= 0),  -- solo métodos en Bs
+  -- Excedente devuelto al cliente (regla de Elis): va en la última parte del
+  -- cobro; el ingreso neto es monto - vuelto. vuelto_bs = vuelto_usd * tasa.
+  vuelto_usd      numeric(12,2) not null default 0 check (vuelto_usd >= 0),
+  vuelto_bs       numeric(14,2) check (vuelto_bs >= 0),
   tasa_bcv        numeric(14,4) not null check (tasa_bcv > 0),  -- la de ESE cobro (§7.2)
   cobrado_por_id  uuid not null references usuarios(id) on delete restrict,
   creado_el       timestamptz not null default now()

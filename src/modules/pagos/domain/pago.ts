@@ -3,22 +3,30 @@ import { usdABs } from '../../../shared/domain/money';
 export type Moneda = 'usd' | 'bs';
 
 export interface CalculoPago {
+  /** Lo RECIBIDO en esta parte (puede superar el total: el excedente es vuelto). */
   montoUsd: number;
   /** Solo en métodos en Bs: round(monto_usd * tasa, 2), congelado al cobrar. */
   montoBs: number | null;
   /** La tasa de ESE cobro (§7.2): nunca se recalcula. */
   tasaBcv: number;
+  /** Excedente devuelto al cliente; solo la última parte del cobro lo lleva. */
+  vueltoUsd: number;
+  /** Equivalente del vuelto en Bs con la tasa del cobro; null sin vuelto. */
+  vueltoBs: number | null;
 }
 
 export function calcularPago(
-  totalUsd: number,
+  recibidoUsd: number,
   moneda: Moneda,
   tasaBcv: number,
+  vueltoUsd = 0,
 ): CalculoPago {
   return {
-    montoUsd: totalUsd,
-    montoBs: moneda === 'bs' ? usdABs(totalUsd, tasaBcv) : null,
+    montoUsd: recibidoUsd,
+    montoBs: moneda === 'bs' ? usdABs(recibidoUsd, tasaBcv) : null,
     tasaBcv,
+    vueltoUsd,
+    vueltoBs: vueltoUsd > 0 ? usdABs(vueltoUsd, tasaBcv) : null,
   };
 }
 
@@ -32,6 +40,8 @@ export interface PagoVista {
   montoUsd: number;
   montoBs: number | null;
   tasaBcv: number;
+  vueltoUsd: number;
+  vueltoBs: number | null;
   cobradoPor: { id: string; nombre: string };
   creadoEl: Date;
 }
@@ -67,6 +77,8 @@ export interface VentaHistorial {
     montoUsd: number;
     montoBs: number | null;
     tasaBcv: number | null;
+    vueltoUsd: number;
+    vueltoBs: number | null;
     cobradoPor: string;
     creadoEl: string;
   }[];
