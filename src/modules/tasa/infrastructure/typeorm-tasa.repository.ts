@@ -10,7 +10,7 @@ import { TasaRepository } from '../application/tasa.repository';
 import type { OrigenTasa, TasaHistorialVista, TasaVista } from '../domain/tasa';
 
 const COLUMNAS = `
-  t.id, t.tasa, t.origen, t.creado_el AS "creadoEl",
+  t.id, t.numero, t.tasa, t.origen, t.creado_el AS "creadoEl",
   CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object('id', u.id, 'nombre', u.nombre) END AS "cambiadoPor"`;
 
 @Injectable()

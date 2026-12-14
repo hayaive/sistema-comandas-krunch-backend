@@ -15,7 +15,7 @@ import {
 import type { CalculoPago, PagoVista } from '../domain/pago';
 
 const SELECT_VISTA = `
-  SELECT pg.id, pg.pedido_id AS "pedidoId", pe.numero_dia AS "numeroDia",
+  SELECT pg.id, pg.numero, pg.pedido_id AS "pedidoId", pe.numero_dia AS "numeroDia",
          json_build_object('id', m.id, 'nombre', m.nombre, 'moneda', m.moneda) AS metodo,
          pg.monto_usd AS "montoUsd", pg.monto_bs AS "montoBs", pg.tasa_bcv AS "tasaBcv",
          json_build_object('id', u.id, 'nombre', u.nombre) AS "cobradoPor",

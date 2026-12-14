@@ -24,6 +24,8 @@ export function calcularPago(
 
 export interface PagoVista {
   id: string;
+  /** Correlativo global del cobro (histórico). */
+  numero: number;
   pedidoId: string;
   numeroDia: number;
   metodo: { id: string; nombre: string; moneda: Moneda };
