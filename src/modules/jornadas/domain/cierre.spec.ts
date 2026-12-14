@@ -8,10 +8,38 @@ import {
 describe('cierre del día', () => {
   it('agrupa por método y suma en centavos', () => {
     const r = calcularCierre([
-      { metodo: 'Efectivo $', moneda: 'usd', montoUsd: 0.1, montoBs: null },
-      { metodo: 'Pago móvil', moneda: 'bs', montoUsd: 6.5, montoBs: 809.25 },
-      { metodo: 'Efectivo $', moneda: 'usd', montoUsd: 0.2, montoBs: null },
-      { metodo: 'Pago móvil', moneda: 'bs', montoUsd: 3, montoBs: 373.5 },
+      {
+        metodo: 'Efectivo $',
+        moneda: 'usd',
+        montoUsd: 0.1,
+        montoBs: null,
+        vueltoUsd: 0,
+        vueltoBs: null,
+      },
+      {
+        metodo: 'Pago móvil',
+        moneda: 'bs',
+        montoUsd: 6.5,
+        montoBs: 809.25,
+        vueltoUsd: 0,
+        vueltoBs: null,
+      },
+      {
+        metodo: 'Efectivo $',
+        moneda: 'usd',
+        montoUsd: 0.2,
+        montoBs: null,
+        vueltoUsd: 0,
+        vueltoBs: null,
+      },
+      {
+        metodo: 'Pago móvil',
+        moneda: 'bs',
+        montoUsd: 3,
+        montoBs: 373.5,
+        vueltoUsd: 0,
+        vueltoBs: null,
+      },
     ]);
     expect(r.totalUsd).toBe(9.8);
     expect(r.numPedidos).toBe(4);
@@ -29,6 +57,46 @@ describe('cierre del día', () => {
         cantidad: 2,
         montoUsd: 0.3,
         montoBs: 0,
+      },
+    ]);
+  });
+
+  it('el vuelto no es ingreso: el cierre suma el neto por método', () => {
+    const r = calcularCierre([
+      // Recibió $20 por un pedido de $13: neto $13, vuelto $7.
+      {
+        metodo: 'Efectivo $',
+        moneda: 'usd',
+        montoUsd: 20,
+        montoBs: null,
+        vueltoUsd: 7,
+        vueltoBs: 871.5,
+      },
+      // Pago móvil: recibió el equivalente a $10 por $6.50; vuelto $3.50 en Bs.
+      {
+        metodo: 'Pago móvil',
+        moneda: 'bs',
+        montoUsd: 10,
+        montoBs: 1245,
+        vueltoUsd: 3.5,
+        vueltoBs: 435.75,
+      },
+    ]);
+    expect(r.totalUsd).toBe(19.5);
+    expect(r.desglose).toEqual([
+      {
+        metodo: 'Efectivo $',
+        moneda: 'usd',
+        cantidad: 1,
+        montoUsd: 13,
+        montoBs: 0,
+      },
+      {
+        metodo: 'Pago móvil',
+        moneda: 'bs',
+        cantidad: 1,
+        montoUsd: 6.5,
+        montoBs: 809.25,
       },
     ]);
   });

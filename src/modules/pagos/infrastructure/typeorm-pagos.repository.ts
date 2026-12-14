@@ -18,6 +18,7 @@ const SELECT_VISTA = `
   SELECT pg.id, pg.numero, pg.pedido_id AS "pedidoId", pe.numero_dia AS "numeroDia",
          json_build_object('id', m.id, 'nombre', m.nombre, 'moneda', m.moneda) AS metodo,
          pg.monto_usd AS "montoUsd", pg.monto_bs AS "montoBs", pg.tasa_bcv AS "tasaBcv",
+         pg.vuelto_usd AS "vueltoUsd", pg.vuelto_bs AS "vueltoBs",
          json_build_object('id', u.id, 'nombre', u.nombre) AS "cobradoPor",
          pg.creado_el AS "creadoEl"
     FROM pagos pg
@@ -73,14 +74,16 @@ class TypeormCobroTx implements CobroTx {
   ): Promise<string> {
     const r = await one<{ id: string }>(
       this.m,
-      `INSERT INTO pagos (pedido_id, metodo_id, monto_usd, monto_bs, tasa_bcv, cobrado_por_id)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      `INSERT INTO pagos (pedido_id, metodo_id, monto_usd, monto_bs, tasa_bcv, vuelto_usd, vuelto_bs, cobrado_por_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
       [
         p.pedidoId,
         p.metodoId,
         p.montoUsd,
         p.montoBs,
         p.tasaBcv,
+        p.vueltoUsd,
+        p.vueltoBs,
         p.cobradoPorId,
       ],
     );
@@ -156,6 +159,7 @@ export class TypeormPagosRepository extends PagosRepository {
               coalesce((SELECT json_agg(json_build_object('numero', pg.numero,
                                   'metodo', m.nombre, 'montoUsd', pg.monto_usd,
                                   'montoBs', pg.monto_bs, 'tasaBcv', pg.tasa_bcv,
+                                  'vueltoUsd', pg.vuelto_usd, 'vueltoBs', pg.vuelto_bs,
                                   'cobradoPor', u.nombre, 'creadoEl', pg.creado_el)
                                   ORDER BY pg.numero)
                           FROM pagos pg

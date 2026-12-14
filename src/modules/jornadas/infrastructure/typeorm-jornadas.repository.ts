@@ -82,7 +82,8 @@ class TypeormCierreTx implements CierreTx {
   pagosCobrados(jornadaId: string): Promise<PagoCobrado[]> {
     return rows<PagoCobrado>(
       this.m,
-      `SELECT m.nombre AS metodo, m.moneda, pg.monto_usd AS "montoUsd", pg.monto_bs AS "montoBs"
+      `SELECT m.nombre AS metodo, m.moneda, pg.monto_usd AS "montoUsd", pg.monto_bs AS "montoBs",
+              pg.vuelto_usd AS "vueltoUsd", pg.vuelto_bs AS "vueltoBs"
          FROM pagos pg
          JOIN pedidos pe ON pe.id = pg.pedido_id
          JOIN metodos_pago m ON m.id = pg.metodo_id
