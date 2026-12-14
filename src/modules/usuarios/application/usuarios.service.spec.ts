@@ -13,6 +13,7 @@ function setup(admins: number) {
     crear: jest.fn().mockResolvedValue('u2'),
     actualizar: jest.fn().mockResolvedValue(true),
     revocarSesiones: jest.fn(),
+    eliminar: jest.fn().mockResolvedValue('ok'),
     contarAdministradoresActivos: jest.fn().mockResolvedValue(admins),
   };
   const repo = {
@@ -72,6 +73,15 @@ describe('UsuariosService', () => {
     const { service, tx } = setup(0);
     await service.actualizar('u1', { nombre: 'Nuevo' });
     expect(tx.contarAdministradoresActivos).not.toHaveBeenCalled();
+  });
+
+  it('eliminar: propio usuario e histórico se rechazan; sin historial elimina', async () => {
+    const { service, tx } = setup(1);
+    await expect(service.eliminar('u1', 'u1')).rejects.toBeInstanceOf(ConflictError);
+    tx.eliminar.mockResolvedValueOnce('historial');
+    await expect(service.eliminar('u2', 'u1')).rejects.toBeInstanceOf(ConflictError);
+    await service.eliminar('u2', 'u1');
+    expect(tx.eliminar).toHaveBeenCalledWith('u2');
   });
 
   it('rol inexistente o usuario inexistente → 404', async () => {

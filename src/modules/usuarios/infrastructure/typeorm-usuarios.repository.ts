@@ -59,6 +59,25 @@ class TypeormUsuariosTx implements UsuariosTx {
     );
   }
 
+  async eliminar(id: string): Promise<'ok' | 'no-existe' | 'historial'> {
+    const existe = await this.m.existsBy(UsuarioEntity, { id });
+    if (!existe) return 'no-existe';
+    const h = await one<{ n: string }>(
+      this.m,
+      `SELECT (
+         (SELECT count(*) FROM pedidos WHERE tomado_por_id = $1 OR anulado_por_id = $1 OR editado_por_id = $1) +
+         (SELECT count(*) FROM pagos WHERE cobrado_por_id = $1) +
+         (SELECT count(*) FROM jornadas WHERE cerrada_por_id = $1) +
+         (SELECT count(*) FROM tasa_historial WHERE cambiado_por_id = $1)
+       )::text AS n`,
+      [id],
+    );
+    if (Number(h?.n ?? 0) > 0) return 'historial';
+    await this.m.query('DELETE FROM sesiones WHERE usuario_id = $1', [id]);
+    await this.m.delete(UsuarioEntity, { id });
+    return 'ok';
+  }
+
   contarAdministradoresActivos(): Promise<number> {
     return contarAdministradoresActivos(this.m);
   }

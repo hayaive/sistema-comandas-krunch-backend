@@ -1,7 +1,7 @@
 {
   "name": "krunch-backend",
-  "version": "1.9.0",
-  "description": "Krunch · API del sistema de comandas (NestJS + PostgreSQL)",
+  "version": "1.10.0",
+  "description": "Krunch \u00b7 API del sistema de comandas (NestJS + PostgreSQL)",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {

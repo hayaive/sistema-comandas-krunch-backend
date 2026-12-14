@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  ConflictError,
   InvalidInputError,
   NotFoundError,
 } from '../../../shared/domain/errors';
@@ -88,6 +89,20 @@ export class UsuariosService {
       }
     });
     return this.obtener(id);
+  }
+
+  async eliminar(id: string, solicitanteId: string): Promise<void> {
+    if (id === solicitanteId)
+      throw new ConflictError('No puedes eliminar tu propio usuario');
+    await this.repo.transaccion(async (tx) => {
+      const r = await tx.eliminar(id);
+      if (r === 'no-existe') throw new NotFoundError('Usuario no encontrado');
+      if (r === 'historial')
+        throw new ConflictError(
+          'Ese usuario ya firmó pedidos, cobros o cierres y forma parte del histórico: desactívalo en vez de eliminarlo',
+        );
+      asegurarAdministradorActivo(await tx.contarAdministradoresActivos());
+    });
   }
 
   private async exigirRol(tx: UsuariosTx, rolId: string): Promise<void> {

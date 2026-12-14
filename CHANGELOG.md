@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.10.0] - 2026-12-14
+### Añadido
+- `DELETE /usuarios/:id` (permiso usuarios): elimina usuarios sin historial. Si firmó pedidos, cobros, cierres o cambios de tasa responde 409 (desactivar en su lugar); nadie se elimina a sí mismo ni se deja el sistema sin administrador activo (pedido de Elis).
+
 ## [1.9.0] - 2026-12-14
 ### Añadido
 - `GET /ventas/historial?desde&hasta` (permiso cifras): histórico de ventas por rango de fechas con el pedido completo — ítems, cobros por método, anulación con motivo y responsables (pedido de Elis).
