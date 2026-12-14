@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -10,7 +11,11 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { PageQueryDto } from '../../../shared/infrastructure/http/page-query.dto';
-import { RequirePermissions } from '../../auth/infrastructure/decorators';
+import {
+  CurrentUser,
+  RequirePermissions,
+  type SesionActual,
+} from '../../auth/infrastructure/decorators';
 import { UsuariosService } from '../application/usuarios.service';
 import { ActualizarUsuarioDto, CrearUsuarioDto } from './usuarios.dto';
 
@@ -33,6 +38,14 @@ export class UsuariosController {
   @Post()
   crear(@Body() dto: CrearUsuarioDto) {
     return this.usuarios.crear(dto);
+  }
+
+  @Delete(':id')
+  eliminar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() sesion: SesionActual,
+  ) {
+    return this.usuarios.eliminar(id, sesion.usuarioId);
   }
 
   @Patch(':id')

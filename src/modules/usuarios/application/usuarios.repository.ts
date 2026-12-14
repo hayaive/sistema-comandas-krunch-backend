@@ -22,6 +22,8 @@ export interface UsuariosTx {
   /** false si el usuario no existe. */
   actualizar(id: string, cambios: CambiosUsuario): Promise<boolean>;
   revocarSesiones(usuarioId: string): Promise<void>;
+  /** 'ok' eliminado · 'no-existe' · 'historial' si firmó pedidos/cobros/cierres/tasa. */
+  eliminar(id: string): Promise<'ok' | 'no-existe' | 'historial'>;
   contarAdministradoresActivos(): Promise<number>;
 }
 
