@@ -83,7 +83,8 @@ export class PlatosController {
   @RequirePermissions('platos')
   @Post()
   crear(@Body() dto: CrearPlatoDto) {
-    return this.catalogo.crearPlato(dto);
+    const { permitirPrecioCero, ...datos } = dto;
+    return this.catalogo.crearPlato(datos, permitirPrecioCero);
   }
 
   @RequirePermissions('platos')
@@ -92,7 +93,8 @@ export class PlatosController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ActualizarPlatoDto,
   ) {
-    return this.catalogo.actualizarPlato(id, dto);
+    const { permitirPrecioCero, ...cambios } = dto;
+    return this.catalogo.actualizarPlato(id, cambios, permitirPrecioCero);
   }
 
   @RequirePermissions('platos')

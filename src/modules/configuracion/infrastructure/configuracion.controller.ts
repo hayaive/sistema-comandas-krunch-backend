@@ -1,8 +1,10 @@
 import { Body, Controller, Get, Patch, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  CurrentUser,
   Public,
   RequirePermissions,
+  type SesionActual,
 } from '../../auth/infrastructure/decorators';
 import { ConfiguracionService } from '../application/configuracion.service';
 import {
@@ -44,12 +46,15 @@ export class ConfiguracionController {
   /**
    * Reinicio de datos de prueba (pedido de Elis, 2026-12-10): borra platos,
    * ventas y cierres; deja categorías, usuarios y configuración. Exige el
-   * permiso «usuarios» y la confirmación escrita REINICIAR.
+   * permiso «usuarios», la confirmación escrita REINICIAR y la guarda de
+   * entorno ALLOW_DATA_RESET=true (deshabilitado por defecto, también en
+   * producción). Queda auditado en el log con el usuario.
    */
   @RequirePermissions('usuarios')
   @Post('sistema/reiniciar')
-  reiniciar(@Body() _dto: ReiniciarDto) {
-    return this.config.reiniciarDatosPrueba();
+  reiniciar(@Body() dto: ReiniciarDto, @CurrentUser() sesion: SesionActual) {
+    void dto.confirmar; // la validación exige el literal REINICIAR
+    return this.config.reiniciarDatosPrueba(sesion.usuarioId);
   }
 
   /** Pantalla TV del local: pública, sin login. */

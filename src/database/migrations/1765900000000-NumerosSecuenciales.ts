@@ -27,9 +27,7 @@ export class NumerosSecuenciales1765900000000 implements MigrationInterface {
            from (select id, row_number() over (order by creado_el, id) as n from ${tabla}) s
           where s.id = t.id and t.numero is null`,
       );
-      await queryRunner.query(
-        `alter table ${tabla} enable trigger ${trigger}`,
-      );
+      await queryRunner.query(`alter table ${tabla} enable trigger ${trigger}`);
       await queryRunner.query(
         `create sequence if not exists ${tabla}_numero_seq owned by ${tabla}.numero`,
       );

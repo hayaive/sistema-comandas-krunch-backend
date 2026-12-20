@@ -1,4 +1,5 @@
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
+import type { Permiso } from '../../../shared/domain/permiso';
 import type {
   EstadoPedido,
   ItemActual,
@@ -25,7 +26,15 @@ export abstract class PedidosRepository {
   abstract crear(
     pedido: PedidoNuevo,
     tomadoPorId: string,
+    claveIdempotencia?: string,
   ): Promise<string | null>;
+  /** Pedido ya creado con esa clave por ese usuario, si existe. */
+  abstract porClaveIdempotencia(
+    tomadoPorId: string,
+    clave: string,
+  ): Promise<string | null>;
+  /** Permisos vigentes del usuario (para anular pagados / editar ajenos). */
+  abstract permisosDe(usuarioId: string): Promise<Permiso[]>;
   abstract obtener(id: string): Promise<PedidoVista | null>;
   abstract listar(
     page: PageRequest,
@@ -35,11 +44,16 @@ export abstract class PedidosRepository {
   abstract activos(page: PageRequest): Promise<Paginated<PedidoVista>>;
   /** cocina → cobrar. false si el pedido no estaba en «cocina». */
   abstract marcarListo(id: string): Promise<boolean>;
-  /** false si no existe o ya estaba anulado. */
+  /**
+   * false si no existe, ya estaba anulado o (sin permitirPagado) está
+   * pagado. La guarda va en el UPDATE: no hay ventana entre revisar el
+   * estado y anular.
+   */
   abstract anular(
     id: string,
     usuarioId: string,
     motivo: string,
+    permitirPagado: boolean,
   ): Promise<boolean>;
   /**
    * En una transacción: bloquea el pedido (FOR UPDATE, choca con el cobro y la
@@ -53,6 +67,7 @@ export abstract class PedidosRepository {
       estado: EstadoPedido,
       items: ItemActual[],
       tasaOriginal: number | null,
+      tomadoPorId: string,
     ) => PedidoEditado,
   ): Promise<boolean>;
   abstract estadoDe(id: string): Promise<EstadoPedido | null>;

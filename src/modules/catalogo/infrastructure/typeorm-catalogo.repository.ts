@@ -6,6 +6,7 @@ import {
   type PageRequest,
   Paginated,
 } from '../../../shared/domain/pagination';
+import { one } from '../../../shared/infrastructure/typeorm/sql';
 import { CatalogoRepository } from '../application/catalogo.repository';
 import type {
   Categoria,
@@ -41,6 +42,14 @@ export class TypeormCatalogoRepository extends CatalogoRepository {
 
   existeCategoria(id: string): Promise<boolean> {
     return this.categorias.existsBy({ id });
+  }
+
+  async tasaVigente(): Promise<number | null> {
+    const r = await one<{ tasa: number }>(
+      this.db,
+      'SELECT tasa FROM tasa_historial ORDER BY creado_el DESC LIMIT 1',
+    );
+    return r?.tasa ?? null;
   }
 
   crearCategoria(datos: NuevaCategoria): Promise<Categoria> {
@@ -129,12 +138,11 @@ export class TypeormCatalogoRepository extends CatalogoRepository {
   }
 
   async fotoPlato(id: string): Promise<FotoPlato | null> {
-    const [fila] = await this.db.query(
+    const fila = await one<FotoPlato>(
+      this.db,
       'select tipo, datos from plato_fotos where plato_id = $1',
       [id],
     );
-    return fila
-      ? { tipo: fila.tipo as FotoPlato['tipo'], datos: fila.datos as Buffer }
-      : null;
+    return fila ?? null;
   }
 }

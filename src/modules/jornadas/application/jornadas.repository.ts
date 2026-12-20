@@ -15,6 +15,10 @@ export interface JornadaActual {
 export interface CierreTx {
   bloquearJornadaAbierta(): Promise<{ id: string; numero: number } | null>;
   contarPendientes(jornadaId: string): Promise<number>;
+  /** Pedidos tomados en la jornada (cualquier estado): 0 = sin movimientos. */
+  contarPedidos(jornadaId: string): Promise<number>;
+  /** Último cierre registrado, para la idempotencia del reintento. */
+  ultimoCierre(): Promise<{ id: string; cerradaEl: Date } | null>;
   pagosCobrados(jornadaId: string): Promise<PagoCobrado[]>;
   cerrar(
     jornadaId: string,

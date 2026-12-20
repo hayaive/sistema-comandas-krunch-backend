@@ -141,10 +141,11 @@ export class TypeormPagosRepository extends PagosRepository {
   async historialVentas(
     desde: string,
     hasta: string,
-  ): Promise<VentaHistorial[]> {
-    return rows<VentaHistorial>(
-      this.db,
-      `SELECT p.id, j.numero AS "jornadaNumero", p.numero_dia AS "numeroDia",
+  ): Promise<Paginated<VentaHistorial>> {
+    const [items, total] = await Promise.all([
+      rows<VentaHistorial>(
+        this.db,
+        `SELECT p.id, j.numero AS "jornadaNumero", p.numero_dia AS "numeroDia",
               p.estado, p.referencia, p.total_usd AS "totalUsd", p.total_bs AS "totalBs", p.tasa_bcv AS "tasaBcv",
               p.creado_el AS "creadoEl", p.cobrado_el AS "cobradoEl",
               p.anulado_el AS "anuladoEl", p.motivo_anulacion AS "motivoAnulacion",
@@ -173,7 +174,15 @@ export class TypeormPagosRepository extends PagosRepository {
         WHERE p.creado_el >= $1::timestamptz AND p.creado_el < $2::timestamptz
         ORDER BY p.creado_el DESC
         LIMIT 1000`,
-      [desde, hasta],
-    );
+        [desde, hasta],
+      ),
+      one<{ n: number }>(
+        this.db,
+        `SELECT count(*)::int AS n FROM pedidos
+          WHERE creado_el >= $1::timestamptz AND creado_el < $2::timestamptz`,
+        [desde, hasta],
+      ),
+    ]);
+    return Paginated.of(items, total?.n ?? 0, { page: 1, limit: 1000 });
   }
 }

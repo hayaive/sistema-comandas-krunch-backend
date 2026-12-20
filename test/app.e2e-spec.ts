@@ -54,7 +54,10 @@ describe('Krunch API (e2e)', () => {
       .send({ username, password });
 
   const crearPedido = (items: { platoId: string; cantidad: number }[]) =>
-    api().post('/pedidos').set(bearer(mesero.accessToken)).send({ items });
+    api()
+      .post('/pedidos')
+      .set(bearer(mesero.accessToken))
+      .send({ items, referencia: 'Cliente e2e' });
 
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
@@ -117,6 +120,7 @@ describe('Krunch API (e2e)', () => {
       limit: 4,
       total: 9,
       totalPages: 3,
+      truncado: true,
     });
     expect(data<unknown[]>(res)).toHaveLength(4);
 
@@ -226,7 +230,9 @@ describe('Krunch API (e2e)', () => {
       .set(bearer(admin.accessToken))
       .send({ metodoId: metodos.pago_movil })
       .expect(201);
-    expect(data(cobro)).toMatchObject({
+    // El cobro devuelve la lista de partes (mixto = varias).
+    expect(data<unknown[]>(cobro)).toHaveLength(1);
+    expect(data<Record<string, unknown>[]>(cobro)[0]).toMatchObject({
       montoUsd: 14.5,
       montoBs: 1805.25,
       tasaBcv: 124.5,
@@ -317,7 +323,7 @@ describe('Krunch API (e2e)', () => {
     await api()
       .patch(`/pedidos/${creado.id}`)
       .set(bearer(mesero.accessToken))
-      .send({ items: [] })
+      .send({ items: [], referencia: 'Mesa 2' })
       .expect(400);
 
     // El Mesero no anula; Caja (cocina/cobrar) sí.
@@ -338,6 +344,7 @@ describe('Krunch API (e2e)', () => {
       .set(bearer(mesero.accessToken))
       .send({
         items: [{ itemId: malta.id, platoId: malta.platoId, cantidad: 1 }],
+        referencia: 'Mesa 2',
       })
       .expect(409);
     expect(body<ErrorData>(res).data.details).toEqual({ estado: 'anulado' });
@@ -387,6 +394,19 @@ describe('Krunch API (e2e)', () => {
       .set(bearer(admin.accessToken))
       .expect(200);
     expect(data(actual)).toMatchObject({ numero: 2, ultimoNumero: 0 });
+
+    // Reintento del cierre (doble toque): devuelve el cierre existente y
+    // NO cierra la jornada nueva vacía.
+    const reintento = await api()
+      .post('/jornadas/actual/cierre')
+      .set(bearer(admin.accessToken))
+      .expect(201);
+    expect(data(reintento)).toMatchObject({ numero: 1, totalUsd: 14.5 });
+    const sigue = await api()
+      .get('/jornadas/actual')
+      .set(bearer(admin.accessToken))
+      .expect(200);
+    expect(data(sigue)).toMatchObject({ numero: 2, ultimoNumero: 0 });
 
     // Trigger de la base: la jornada cerrada es inmutable.
     const res = await api()
@@ -497,6 +517,43 @@ describe('Krunch API (e2e)', () => {
   it('vista TV pública sin token', async () => {
     const res = await api().get('/tv').expect(200);
     expect(data(res)).toMatchObject({ activa: true, tasaBcv: 130 });
+  });
+
+  it('crear con clave de idempotencia: el reintento devuelve el mismo pedido', async () => {
+    const cuerpo = {
+      items: [{ platoId: platos['Malta 355 ml'], cantidad: 1 }],
+      referencia: 'Idempotente',
+      claveIdempotencia: 'e2e-clave-0001',
+    };
+    const uno = data<Pedido>(
+      await api()
+        .post('/pedidos')
+        .set(bearer(admin.accessToken))
+        .send(cuerpo)
+        .expect(201),
+    );
+    const dos = data<Pedido>(
+      await api()
+        .post('/pedidos')
+        .set(bearer(admin.accessToken))
+        .send(cuerpo)
+        .expect(201),
+    );
+    expect(dos.id).toBe(uno.id);
+    expect(dos.numeroDia).toBe(uno.numeroDia);
+  });
+
+  it('health público, headers de seguridad y reinicio deshabilitado por defecto', async () => {
+    const health = await api().get('/health').expect(200);
+    expect(data(health)).toMatchObject({ estado: 'ok', baseDeDatos: 'ok' });
+    expect(health.headers['x-content-type-options']).toBe('nosniff');
+    expect(health.headers['x-powered-by']).toBeUndefined();
+
+    await api()
+      .post('/sistema/reiniciar')
+      .set(bearer(admin.accessToken))
+      .send({ confirmar: 'REINICIAR' })
+      .expect(403);
   });
 
   it('rate limit: más de 5 logins por minuto → 429 con el formato uniforme', async () => {

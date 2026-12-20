@@ -5,12 +5,19 @@ import type { CierreTx, JornadasRepository } from './jornadas.repository';
 function setup(
   jornada: { id: string; numero: number } | null,
   pendientes: number,
+  opciones: {
+    pedidos?: number;
+    ultimoCierre?: { id: string; cerradaEl: Date } | null;
+  } = {},
 ) {
   const tx: jest.Mocked<CierreTx> = {
     bloquearJornadaAbierta: jest.fn().mockResolvedValue(jornada),
     contarPendientes: jest.fn().mockResolvedValue(pendientes),
+    contarPedidos: jest.fn().mockResolvedValue(opciones.pedidos ?? 2),
+    ultimoCierre: jest.fn().mockResolvedValue(opciones.ultimoCierre ?? null),
     pagosCobrados: jest.fn().mockResolvedValue([
       {
+        pedidoId: 'p1',
         metodo: 'Efectivo $',
         moneda: 'usd',
         montoUsd: 5,
@@ -19,6 +26,7 @@ function setup(
         vueltoBs: null,
       },
       {
+        pedidoId: 'p2',
         metodo: 'Pago móvil',
         moneda: 'bs',
         montoUsd: 2.5,
@@ -60,6 +68,30 @@ describe('JornadasService.cerrar', () => {
     });
     expect(tx.cerrar).not.toHaveBeenCalled();
     expect(tx.abrir).not.toHaveBeenCalled();
+  });
+
+  it('reintento: jornada vacía y cierre reciente → devuelve el cierre existente, no cierra la nueva', async () => {
+    const { service, tx } = setup({ id: 'j2', numero: 5 }, 0, {
+      pedidos: 0,
+      ultimoCierre: { id: 'j1', cerradaEl: new Date() },
+    });
+    await service.cerrar('u1');
+    expect(tx.cerrar).not.toHaveBeenCalled();
+    expect(tx.abrir).not.toHaveBeenCalled();
+  });
+
+  it('jornada vacía pero último cierre viejo → cierra normal (día sin ventas)', async () => {
+    const { service, tx } = setup({ id: 'j2', numero: 5 }, 0, {
+      pedidos: 0,
+      ultimoCierre: {
+        id: 'j1',
+        cerradaEl: new Date(Date.now() - 24 * 60 * 60_000),
+      },
+    });
+    // pagosCobrados del mock suma 7.5; aquí solo importa que sí cierra.
+    await service.cerrar('u1');
+    expect(tx.cerrar).toHaveBeenCalled();
+    expect(tx.abrir).toHaveBeenCalledWith(6);
   });
 
   it('sin jornada abierta → 409', async () => {

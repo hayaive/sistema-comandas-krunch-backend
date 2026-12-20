@@ -1,5 +1,10 @@
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
-import type { CalculoPago, Moneda, PagoVista, VentaHistorial } from '../domain/pago';
+import type {
+  CalculoPago,
+  Moneda,
+  PagoVista,
+  VentaHistorial,
+} from '../domain/pago';
 
 export interface MetodoCobro {
   id: string;
@@ -32,9 +37,13 @@ export abstract class PagosRepository {
     page: PageRequest,
     jornadaId?: string,
   ): Promise<Paginated<PagoVista>>;
-  /** Histórico de ventas por rango de fechas (pedidos completos). */
+  /**
+   * Histórico de ventas por rango de fechas (pedidos completos), con tope
+   * de 1.000 filas: metadata.total trae el total real y metadata.truncado
+   * avisa si el rango tiene más pedidos de los devueltos.
+   */
   abstract historialVentas(
     desde: string,
     hasta: string,
-  ): Promise<VentaHistorial[]>;
+  ): Promise<Paginated<VentaHistorial>>;
 }

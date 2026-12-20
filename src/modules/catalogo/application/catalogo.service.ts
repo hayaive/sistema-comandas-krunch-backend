@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { NotFoundError } from '../../../shared/domain/errors';
+import {
+  InvalidInputError,
+  NotFoundError,
+} from '../../../shared/domain/errors';
+import { bsAUsd } from '../../../shared/domain/money';
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import type {
   Categoria,
@@ -53,20 +57,64 @@ export class CatalogoService {
     return encontrado(await this.repo.obtenerPlato(id), 'Plato no encontrado');
   }
 
-  async crearPlato(datos: NuevoPlato): Promise<Plato> {
+  async crearPlato(
+    datos: NuevoPlato,
+    permitirPrecioCero = false,
+  ): Promise<Plato> {
     await this.exigirCategoria(datos.categoriaId);
+    await this.validarPrecio(datos.precioUsd, datos.moneda, permitirPrecioCero);
     return this.repo.crearPlato(datos);
   }
 
   async actualizarPlato(
     id: string,
     cambios: Partial<NuevoPlato>,
+    permitirPrecioCero = false,
   ): Promise<Plato> {
     if (cambios.categoriaId) await this.exigirCategoria(cambios.categoriaId);
+    if (cambios.precioUsd !== undefined || cambios.moneda !== undefined) {
+      const actual = encontrado(
+        await this.repo.obtenerPlato(id),
+        'Plato no encontrado',
+      );
+      await this.validarPrecio(
+        cambios.precioUsd ?? actual.precioUsd,
+        cambios.moneda ?? actual.moneda,
+        permitirPrecioCero,
+      );
+    }
     return encontrado(
       await this.repo.actualizarPlato(id, cambios),
       'Plato no encontrado',
     );
+  }
+
+  /**
+   * Precio $0 no se acepta por descuido: solo con permitirPrecioCero
+   * explícito (plato de cortesía). Un precio en Bs tan pequeño que
+   * redondea a $0.00 con la tasa vigente también se rechaza.
+   */
+  private async validarPrecio(
+    precio: number,
+    moneda: NuevoPlato['moneda'],
+    permitirPrecioCero: boolean,
+  ): Promise<void> {
+    if (precio < 0)
+      throw new InvalidInputError('El precio no puede ser negativo');
+    if (precio === 0) {
+      if (!permitirPrecioCero)
+        throw new InvalidInputError(
+          'El precio debe ser mayor que cero; para un plato de cortesía manda permitirPrecioCero: true',
+        );
+      return;
+    }
+    if (moneda === 'bs') {
+      const tasa = await this.repo.tasaVigente();
+      if (tasa !== null && tasa > 0 && bsAUsd(precio, tasa) <= 0)
+        throw new InvalidInputError(
+          `Bs ${precio} con la tasa ${tasa} redondea a $0.00: el mínimo para equivaler a $0.01 es Bs ${(Math.ceil(tasa * 0.005 * 100) / 100).toFixed(2)}`,
+        );
+    }
   }
 
   async borrarPlato(id: string): Promise<void> {

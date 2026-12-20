@@ -16,6 +16,9 @@ export class InvalidInputError extends DomainError {}
 /** 401: credenciales o sesión inválidas. */
 export class UnauthenticatedError extends DomainError {}
 
+/** 403: autenticado, pero la acción exige un permiso más fuerte. */
+export class ForbiddenError extends DomainError {}
+
 /** 404 */
 export class NotFoundError extends DomainError {}
 

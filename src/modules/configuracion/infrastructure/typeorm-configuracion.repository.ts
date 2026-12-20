@@ -135,8 +135,11 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
   async reiniciarDatosPrueba(): Promise<ResultadoReinicio> {
     return this.db.transaction(async (tx) => {
       const contar = async (tabla: string): Promise<number> => {
-        const [fila] = await tx.query(`select count(*)::int as n from ${tabla}`);
-        return (fila as { n: number }).n;
+        const fila = await one<{ n: number }>(
+          tx,
+          `select count(*)::int as n from ${tabla}`,
+        );
+        return fila?.n ?? 0;
       };
       const resultado: ResultadoReinicio = {
         pagos: await contar('pagos'),
@@ -148,9 +151,7 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
          (trg_pagos_inmutables, trg_jornada_cerrada_inmutable) bloquean el
          DELETE fila a fila, pero no disparan en TRUNCATE. El CASCADE solo
          alcanza pedido_items y cartelera_items; categorías no se tocan. */
-      await tx.query(
-        'truncate pagos, pedidos, jornadas, platos cascade',
-      );
+      await tx.query('truncate pagos, pedidos, jornadas, platos cascade');
       /* Sin jornada abierta no se puede vender: el reinicio deja la n.º 1
          abierta, igual que el seed de una instalación nueva. */
       await tx.query('insert into jornadas (numero) values (1)');

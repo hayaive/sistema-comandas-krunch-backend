@@ -3,6 +3,7 @@ import { QueryFailedError } from 'typeorm';
 import {
   ConflictError,
   DomainError,
+  ForbiddenError,
   InvalidInputError,
   NotFoundError,
   UnauthenticatedError,
@@ -80,13 +81,15 @@ function fromDomainError(e: DomainError): HttpError {
   const status =
     e instanceof NotFoundError
       ? HttpStatus.NOT_FOUND
-      : e instanceof ConflictError
-        ? HttpStatus.CONFLICT
-        : e instanceof UnauthenticatedError
-          ? HttpStatus.UNAUTHORIZED
-          : e instanceof InvalidInputError
-            ? HttpStatus.BAD_REQUEST
-            : HttpStatus.UNPROCESSABLE_ENTITY;
+      : e instanceof ForbiddenError
+        ? HttpStatus.FORBIDDEN
+        : e instanceof ConflictError
+          ? HttpStatus.CONFLICT
+          : e instanceof UnauthenticatedError
+            ? HttpStatus.UNAUTHORIZED
+            : e instanceof InvalidInputError
+              ? HttpStatus.BAD_REQUEST
+              : HttpStatus.UNPROCESSABLE_ENTITY;
   return {
     status,
     message: e.message,

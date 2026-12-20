@@ -79,10 +79,28 @@ class TypeormCierreTx implements CierreTx {
     return r?.n ?? 0;
   }
 
+  async contarPedidos(jornadaId: string): Promise<number> {
+    const r = await one<{ n: number }>(
+      this.m,
+      'SELECT count(*)::int AS n FROM pedidos WHERE jornada_id = $1',
+      [jornadaId],
+    );
+    return r?.n ?? 0;
+  }
+
+  async ultimoCierre(): Promise<{ id: string; cerradaEl: Date } | null> {
+    const r = await one<{ id: string; cerradaEl: Date }>(
+      this.m,
+      `SELECT id, cerrada_el AS "cerradaEl" FROM jornadas
+        WHERE cerrada_el IS NOT NULL ORDER BY numero DESC LIMIT 1`,
+    );
+    return r ?? null;
+  }
+
   pagosCobrados(jornadaId: string): Promise<PagoCobrado[]> {
     return rows<PagoCobrado>(
       this.m,
-      `SELECT m.nombre AS metodo, m.moneda, pg.monto_usd AS "montoUsd", pg.monto_bs AS "montoBs",
+      `SELECT pg.pedido_id AS "pedidoId", m.nombre AS metodo, m.moneda, pg.monto_usd AS "montoUsd", pg.monto_bs AS "montoBs",
               pg.vuelto_usd AS "vueltoUsd", pg.vuelto_bs AS "vueltoBs"
          FROM pagos pg
          JOIN pedidos pe ON pe.id = pg.pedido_id

@@ -1,3 +1,4 @@
+import { ForbiddenError } from '../../../shared/domain/errors';
 import type { Cartelera } from '../domain/configuracion';
 import { ConfiguracionService } from './configuracion.service';
 import type { ConfiguracionRepository } from './configuracion.repository';
@@ -22,6 +23,9 @@ function setup(c: Cartelera) {
       { numeroDia: 3, estado: 'cocina' },
       { numeroDia: 1, estado: 'cobrar' },
     ]),
+    reiniciarDatosPrueba: jest
+      .fn()
+      .mockResolvedValue({ pagos: 1, pedidos: 2, jornadas: 1, platos: 3 }),
   };
   return {
     repo,
@@ -50,5 +54,44 @@ describe('vista TV pública', () => {
       pedidos: { enCocina: [3], listos: [1] },
     });
     expect(repo.tasaVigente).not.toHaveBeenCalled();
+  });
+});
+
+describe('reinicio de datos: guarda de entorno', () => {
+  it('deshabilitado por defecto (sin ALLOW_DATA_RESET=true) → 403 y no borra', async () => {
+    const { service, repo } = setup(cartelera);
+    await expect(service.reiniciarDatosPrueba('u1')).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(repo.reiniciarDatosPrueba).not.toHaveBeenCalled();
+  });
+
+  it('con ALLOW_DATA_RESET=false explícito → 403', async () => {
+    const { repo } = setup(cartelera);
+    const config = { get: jest.fn().mockReturnValue('false') };
+    const service = new ConfiguracionService(
+      repo as unknown as ConfiguracionRepository,
+      config as never,
+    );
+    await expect(service.reiniciarDatosPrueba('u1')).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(repo.reiniciarDatosPrueba).not.toHaveBeenCalled();
+  });
+
+  it('con ALLOW_DATA_RESET=true → ejecuta y devuelve los conteos', async () => {
+    const { repo } = setup(cartelera);
+    const config = { get: jest.fn().mockReturnValue('true') };
+    const service = new ConfiguracionService(
+      repo as unknown as ConfiguracionRepository,
+      config as never,
+    );
+    await expect(service.reiniciarDatosPrueba('u1')).resolves.toEqual({
+      pagos: 1,
+      pedidos: 2,
+      jornadas: 1,
+      platos: 3,
+    });
+    expect(repo.reiniciarDatosPrueba).toHaveBeenCalledTimes(1);
   });
 });

@@ -20,13 +20,38 @@ export function calcularPago(
   moneda: Moneda,
   tasaBcv: number,
   vueltoUsd = 0,
+  montoBsReal?: number | null,
 ): CalculoPago {
+  /* Si el cliente pagó en Bs, se guarda el monto Bs REAL recibido (tal cual
+     lo envió el frontend), no el reconstruido desde el $ redondeado a
+     centavos: Bs 5.000 a tasa 939 se registra Bs 5.000, no Bs 4.995,48. */
+  const montoBs =
+    moneda === 'bs' ? (montoBsReal ?? usdABs(recibidoUsd, tasaBcv)) : null;
+  let vueltoBs: number | null = null;
+  if (vueltoUsd > 0) {
+    vueltoBs =
+      moneda === 'bs' && montoBsReal != null
+        ? /* Vuelto real en Bs: lo recibido menos lo que esa parte debía en
+             Bs; nunca negativo ni mayor que lo recibido en la parte. */
+          Math.min(
+            montoBsReal,
+            Math.max(
+              0,
+              Math.round(
+                (montoBsReal - usdABs(recibidoUsd - vueltoUsd, tasaBcv)) * 100,
+              ) / 100,
+            ),
+          )
+        : usdABs(vueltoUsd, tasaBcv);
+    if (moneda === 'bs' && montoBs !== null)
+      vueltoBs = Math.min(vueltoBs, montoBs);
+  }
   return {
     montoUsd: recibidoUsd,
-    montoBs: moneda === 'bs' ? usdABs(recibidoUsd, tasaBcv) : null,
+    montoBs,
     tasaBcv,
     vueltoUsd,
-    vueltoBs: vueltoUsd > 0 ? usdABs(vueltoUsd, tasaBcv) : null,
+    vueltoBs,
   };
 }
 

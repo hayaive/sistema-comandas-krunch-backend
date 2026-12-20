@@ -14,6 +14,7 @@ export function cargarEnvDePrueba(): string {
     throw new Error('DATABASE_URL_TEST debe apuntar a una base *_test');
   process.env.DATABASE_URL = url;
   process.env.NODE_ENV = 'test';
+  process.env.ALLOW_DATA_RESET = 'false';
   return url;
 }
 

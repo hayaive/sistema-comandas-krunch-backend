@@ -8,6 +8,14 @@ import {
 } from '../domain/cierre';
 import { type JornadaActual, JornadasRepository } from './jornadas.repository';
 
+/**
+ * Ventana de idempotencia del cierre: si la jornada abierta no tiene
+ * ningún pedido y el último cierre fue hace menos de esto, la petición se
+ * trata como REINTENTO del cierre anterior (doble toque, corte de red) y
+ * se devuelve ese cierre en vez de cerrar la jornada nueva vacía.
+ */
+export const VENTANA_REINTENTO_CIERRE_MS = 10 * 60_000;
+
 @Injectable()
 export class JornadasService {
   constructor(private readonly repo: JornadasRepository) {}
@@ -27,6 +35,15 @@ export class JornadasService {
     const jornadaId = await this.repo.transaccionCierre(async (tx) => {
       const jornada = await tx.bloquearJornadaAbierta();
       if (!jornada) throw new ConflictError('No hay una jornada abierta');
+      if ((await tx.contarPedidos(jornada.id)) === 0) {
+        const ultimo = await tx.ultimoCierre();
+        if (
+          ultimo &&
+          Date.now() - new Date(ultimo.cerradaEl).getTime() <=
+            VENTANA_REINTENTO_CIERRE_MS
+        )
+          return ultimo.id;
+      }
       asegurarSinPendientes(await tx.contarPendientes(jornada.id));
       const resumen = calcularCierre(await tx.pagosCobrados(jornada.id));
       await tx.cerrar(jornada.id, usuarioId, resumen);

@@ -8,7 +8,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { IsNumber, Max, Min } from 'class-validator';
+import { IsBoolean, IsNumber, IsOptional, Max, Min } from 'class-validator';
 import type { Response } from 'express';
 import { PageQueryDto } from '../../../shared/infrastructure/http/page-query.dto';
 import {
@@ -25,6 +25,11 @@ export class CambiarTasaDto {
   @Min(0.0001)
   @Max(9_999_999_999)
   tasa: number;
+
+  /** Confirmación explícita de un salto mayor de ±50 % vs la vigente. */
+  @IsOptional()
+  @IsBoolean()
+  confirmarSalto?: boolean;
 }
 
 @ApiTags('tasa BCV')
@@ -52,7 +57,11 @@ export class TasaController {
     @CurrentUser() sesion: SesionActual,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const r = await this.tasa.cambiar(dto.tasa, sesion.usuarioId);
+    const r = await this.tasa.cambiar(
+      dto.tasa,
+      sesion.usuarioId,
+      dto.confirmarSalto,
+    );
     res.status(r.cambiada ? 201 : 200);
     return r;
   }

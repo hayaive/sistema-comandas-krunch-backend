@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -31,12 +32,18 @@ export class PedidosController {
 
   @RequirePermissions('pedidos')
   @Post()
-  crear(@Body() dto: CrearPedidoDto, @CurrentUser() sesion: SesionActual) {
+  crear(
+    @Body() dto: CrearPedidoDto,
+    @CurrentUser() sesion: SesionActual,
+    @Headers('idempotency-key') claveHeader?: string,
+  ) {
+    const clave = (claveHeader ?? dto.claveIdempotencia)?.trim();
     return this.pedidos.crear(
       dto.items,
       dto.referencia,
       dto.notaGeneral,
       sesion.usuarioId,
+      clave && clave.length >= 8 && clave.length <= 128 ? clave : undefined,
     );
   }
 
@@ -71,8 +78,12 @@ export class PedidosController {
     );
   }
 
-  /** Caja (cocina/cobrar) anula; cifras también, por compatibilidad. */
-  @RequirePermissions('cifras', 'cocina', 'cobrar')
+  /**
+   * Caja (cocina/cobrar) anula pedidos sin pagar; cifras también, por
+   * compatibilidad. Anular uno PAGADO exige además «cierre» o «usuarios»
+   * (lo verifica el servicio según el estado real del pedido).
+   */
+  @RequirePermissions('cifras', 'cocina', 'cobrar', 'cierre', 'usuarios')
   @HttpCode(200)
   @Post(':id/anular')
   anular(

@@ -11,6 +11,8 @@ import type {
 export abstract class CatalogoRepository {
   abstract listarCategorias(page: PageRequest): Promise<Paginated<Categoria>>;
   abstract existeCategoria(id: string): Promise<boolean>;
+  /** Tasa BCV vigente (para validar precios en Bs); null si no hay registro. */
+  abstract tasaVigente(): Promise<number | null>;
   abstract crearCategoria(datos: NuevaCategoria): Promise<Categoria>;
   abstract actualizarCategoria(
     id: string,

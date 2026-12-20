@@ -77,9 +77,13 @@ describe('UsuariosService', () => {
 
   it('eliminar: propio usuario e histórico se rechazan; sin historial elimina', async () => {
     const { service, tx } = setup(1);
-    await expect(service.eliminar('u1', 'u1')).rejects.toBeInstanceOf(ConflictError);
+    await expect(service.eliminar('u1', 'u1')).rejects.toBeInstanceOf(
+      ConflictError,
+    );
     tx.eliminar.mockResolvedValueOnce('historial');
-    await expect(service.eliminar('u2', 'u1')).rejects.toBeInstanceOf(ConflictError);
+    await expect(service.eliminar('u2', 'u1')).rejects.toBeInstanceOf(
+      ConflictError,
+    );
     await service.eliminar('u2', 'u1');
     expect(tx.eliminar).toHaveBeenCalledWith('u2');
   });

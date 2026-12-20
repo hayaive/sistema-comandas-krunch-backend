@@ -73,4 +73,27 @@ describe('TasaService.cambiar', () => {
     await service.sincronizarBcv();
     expect(repo.registrar).toHaveBeenCalledWith(937.3539, 'bcv', null);
   });
+
+  it('tasa manual con salto absurdo (>50 %) se rechaza sin confirmación', async () => {
+    const { service, repo } = setup();
+    repo.vigente.mockResolvedValue({ ...vigente, tasa: 939, origen: 'manual' });
+    await expect(service.cambiar(93.9, 'u1')).rejects.toMatchObject({
+      constructor: ConflictError,
+      details: { requiereConfirmacion: true },
+    });
+    expect(repo.registrar).not.toHaveBeenCalled();
+  });
+
+  it('salto confirmado explícitamente sí se registra', async () => {
+    const { service, repo } = setup();
+    repo.vigente.mockResolvedValue({ ...vigente, tasa: 939, origen: 'manual' });
+    await service.cambiar(93.9, 'u1', true);
+    expect(repo.registrar).toHaveBeenCalledWith(93.9, 'manual', 'u1');
+  });
+
+  it('desde la semilla el primer salto no se bloquea (no es referencia)', async () => {
+    const { service, repo } = setup();
+    await service.cambiar(939, 'u1');
+    expect(repo.registrar).toHaveBeenCalledWith(939, 'manual', 'u1');
+  });
 });

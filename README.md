@@ -69,7 +69,7 @@ La API valida las variables al arrancar y no arranca si falta alguna.
 | `GET /pedidos?estado&jornadaId` | cocina, cobrar o cifras |
 | `GET /pedidos/:id` | pedidos, cocina, cobrar o cifras |
 | `PATCH /pedidos/:id` (editar líneas, referencia y nota; solo en `cocina`/`cobrar`) | pedidos, cocina o cobrar |
-| `POST /pedidos/:id/anular` | cifras, cocina o cobrar |
+| `POST /pedidos/:id/anular` (pagado: exige además `cierre` o `usuarios`) | cifras, cocina, cobrar, cierre o usuarios |
 | `GET /cocina/pedidos` | cocina o cobrar |
 | `POST /cocina/pedidos/:id/listo` | cocina |
 | `POST /pedidos/:id/cobro` | cobrar |
@@ -85,13 +85,18 @@ La tasa se sincroniza sola con el BCV a las 00:00 y 12:00 de Caracas (y al arran
 | `PATCH /configuracion` (nombre del negocio, ticket) | tasa |
 | `GET /cartelera` · `PUT /cartelera` | tv |
 | `GET /tv` (pantalla del local) | público |
+| `GET /health` (estado + base de datos) | público |
+| `POST /sistema/reiniciar` (solo con `ALLOW_DATA_RESET=true` en el servidor) | usuarios |
 
 ## Reglas de negocio aplicadas
 
 - Flujo del pedido: `cocina → cobrar → pagado` (o `anulado` con motivo). Solo se cobra desde `cobrar`.
 - Correlativo diario atómico (`UPDATE jornadas … RETURNING`), nunca `count(*) + 1`.
-- El cobro congela la tasa vigente y `monto_bs = round(usd × tasa, 2)`.
-- El cierre se rechaza (409) si hay pedidos en `cocina` o `cobrar`; abre la jornada siguiente.
+- El cobro congela la tasa vigente y `monto_bs = round(usd × tasa, 2)`; si el cliente manda `montoBs` (lo recibido real en Bs), se guarda tal cual. El vuelto nunca supera lo recibido en cada parte (se redistribuye entre partes): ningún método queda negativo en el cierre, y `numPedidos` cuenta pedidos únicos, no partes.
+- El cierre se rechaza (409) si hay pedidos en `cocina` o `cobrar`; abre la jornada siguiente. Reintentar el cierre sobre la jornada nueva vacía devuelve el cierre existente (idempotente, ventana de 10 min).
+- Crear pedido acepta `claveIdempotencia` (o header `Idempotency-Key`): el reintento devuelve el pedido original.
+- Tasa manual con salto mayor de ±50 % exige `confirmarSalto: true`; precio de plato en 0 exige `permitirPrecioCero: true` y un precio en Bs que redondea a $0.00 se rechaza.
+- Los listados paginados traen `metadata.truncado` y `metadata.total` (también el histórico de ventas, con tope de 1.000).
 - El rol Admin conserva siempre los 9 permisos; los roles de sistema no se renombran ni se borran.
 - Nunca queda el sistema sin un usuario activo con el permiso `usuarios`.
 - Desactivar un usuario o cambiarle la contraseña revoca sus sesiones.

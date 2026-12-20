@@ -54,6 +54,16 @@ export class CrearPedidoDto {
   @IsString()
   @MaxLength(300)
   notaGeneral: string = '';
+
+  /**
+   * Clave de idempotencia opcional del cliente (p. ej. un UUID por envío):
+   * reintentar con la misma clave devuelve el pedido ya creado en vez de
+   * duplicarlo. También se acepta el header Idempotency-Key.
+   */
+  @IsOptional()
+  @IsString()
+  @Length(8, 128)
+  claveIdempotencia?: string;
 }
 
 export class LineaEdicionDto extends LineaPedidoDto {

@@ -3,7 +3,12 @@ import {
   InvalidInputError,
   NotFoundError,
 } from '../../../shared/domain/errors';
-import { aCentavos, bsAUsd, deCentavos, usdABs } from '../../../shared/domain/money';
+import {
+  aCentavos,
+  bsAUsd,
+  deCentavos,
+  usdABs,
+} from '../../../shared/domain/money';
 
 export type MonedaPrecio = 'usd' | 'bs';
 
@@ -59,6 +64,18 @@ export interface PedidoNuevo {
   items: ItemNuevo[];
 }
 
+export interface PagoEnPedido {
+  id: string;
+  metodo: string;
+  moneda: 'usd' | 'bs';
+  montoUsd: number;
+  montoBs: number | null;
+  tasaBcv: number;
+  vueltoUsd: number;
+  vueltoBs: number | null;
+  creadoEl: string;
+}
+
 export interface PedidoVista {
   id: string;
   jornadaId: string;
@@ -80,17 +97,10 @@ export interface PedidoVista {
   anuladoPor: { id: string; nombre: string } | null;
   editadoEn: Date | null;
   editadoPor: { id: string; nombre: string } | null;
-  pago: {
-    id: string;
-    metodo: string;
-    moneda: 'usd' | 'bs';
-    montoUsd: number;
-    montoBs: number | null;
-    tasaBcv: number;
-    vueltoUsd: number;
-    vueltoBs: number | null;
-    creadoEl: string;
-  } | null;
+  /** Primera parte del cobro (compatibilidad); todas las partes en `pagos`. */
+  pago: PagoEnPedido | null;
+  /** Todas las partes del cobro (mixto = varias); [] sin cobrar. */
+  pagos: PagoEnPedido[];
   items: (ItemNuevo & { id: string; platoId: string | null })[];
 }
 
@@ -116,7 +126,12 @@ export function armarPedido(
     if (!plato) throw new NotFoundError(`El plato ${l.platoId} no existe`);
     if (!plato.disponible)
       throw new ConflictError(`«${plato.nombre}» no está disponible`);
-    const eq = equivalentes(plato.precioUsd, plato.moneda, tasaBcv, plato.nombre);
+    const eq = equivalentes(
+      plato.precioUsd,
+      plato.moneda,
+      tasaBcv,
+      plato.nombre,
+    );
     totalCentavos += aCentavos(eq.precioUsd) * l.cantidad;
     if (eq.precioBs !== null)
       totalBsCentavos += aCentavos(eq.precioBs) * l.cantidad;
@@ -156,7 +171,13 @@ export function equivalentes(
       throw new ConflictError(
         `«${nombrePlato}» tiene precio en bolívares y no hay tasa BCV registrada para convertirlo`,
       );
-    return { precioUsd: bsAUsd(precio, tasaBcv), precioBs: precio };
+    const precioUsd = bsAUsd(precio, tasaBcv);
+    if (precio > 0 && precioUsd <= 0)
+      throw new InvalidInputError(
+        `«${nombrePlato}» cuesta Bs ${precio} y con la tasa ${tasaBcv} redondea a $0.00: ` +
+          'sube su precio en Bs para que equivalga al menos a $0.01',
+      );
+    return { precioUsd, precioBs: precio };
   }
   return {
     precioUsd: precio,
@@ -231,10 +252,14 @@ export function editarPedido(
   const base = nuevos.length
     ? armarPedido(nuevos, platos, referencia, notaGeneral, tasaBcv).items
     : [];
+  /* Tasa snapshot para completar el precioBs de items que no lo traen
+     (vendidos antes de guardar equivalentes): la del pedido original y,
+     si no la hay, la vigente. Sin tasa no se inventa: totalBs queda null. */
+  const tasaSnapshot = tasaOriginal ?? tasaBcv;
   let n = 0;
   let totalCentavos = 0;
   let totalBsCentavos = 0;
-  let hayBs = false;
+  let bsCompleto = true;
   const items = lineas.map((l) => {
     let item: PedidoEditado['items'][number];
     if (!l.itemId) {
@@ -257,22 +282,30 @@ export function editarPedido(
         moneda: actual.moneda,
         precio: actual.precio,
         precioUsd: actual.precioUsd,
-        precioBs: actual.precioBs,
+        /* Sin precioBs guardado se recalcula con la tasa snapshot del
+           pedido (plato en Bs: su propio precio; plato en $: equivalente). */
+        precioBs:
+          actual.precioBs ??
+          (actual.moneda === 'bs'
+            ? actual.precio
+            : tasaSnapshot === null
+              ? null
+              : usdABs(actual.precioUsd, tasaSnapshot)),
         cantidad: l.cantidad,
         nota: l.nota.trim(),
       };
     }
     totalCentavos += aCentavos(item.precioUsd) * item.cantidad;
-    if (item.precioBs !== null) {
-      hayBs = true;
+    if (item.precioBs !== null)
       totalBsCentavos += aCentavos(item.precioBs) * item.cantidad;
-    }
+    else bsCompleto = false;
     return item;
   });
   return {
     ...encabezado(referencia, notaGeneral),
     totalUsd: deCentavos(totalCentavos),
-    totalBs: hayBs ? deCentavos(totalBsCentavos) : null,
+    /* Completo o null: nunca un totalBs parcial que suma solo algunos items. */
+    totalBs: bsCompleto ? deCentavos(totalBsCentavos) : null,
     // Con items nuevos manda la tasa de hoy; sin ellos se conserva la original.
     tasaBcv: nuevos.length ? tasaBcv : (tasaOriginal ?? tasaBcv),
     items,

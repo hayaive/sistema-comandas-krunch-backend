@@ -4,14 +4,42 @@ import {
   InvalidInputError,
   NotFoundError,
 } from '../../../shared/domain/errors';
+import { bsAUsd } from '../../../shared/domain/money';
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import { calcularPago, type PagoVista } from '../domain/pago';
 import { PagosRepository, type MetodoCobro } from './pagos.repository';
 
-/** Una parte del cobro. Sin montoUsd = el total completo (cobro simple). */
+/**
+ * Una parte del cobro. Sin montoUsd ni montoBs = el total completo (cobro
+ * simple, compatibilidad con el frontend actual). Con montoBs (métodos en
+ * Bs) se guarda el monto Bs REAL recibido, tal cual, sin reconstruirlo
+ * desde el $ redondeado; si además viene montoUsd, ese manda para el total
+ * y ambos deben ser coherentes con la tasa (tolerancia de un centavo).
+ */
 export interface ParteCobro {
   metodoId: string;
   montoUsd?: number;
+  montoBs?: number;
+}
+
+/**
+ * Reparte el excedente como vuelto empezando por la última parte, pero
+ * NUNCA más que lo recibido en cada parte: si el vuelto supera la última
+ * parte (p. ej. $20 en efectivo + $1 por pago móvil para un total de $11),
+ * el resto se asigna a las partes anteriores. Así ningún método queda con
+ * neto negativo en el desglose del cierre.
+ */
+export function repartirVuelto(
+  montosCent: number[],
+  excedenteCent: number,
+): number[] {
+  const vueltos = montosCent.map(() => 0);
+  let resto = excedenteCent;
+  for (let i = montosCent.length - 1; i >= 0 && resto > 0; i--) {
+    vueltos[i] = Math.min(montosCent[i], resto);
+    resto -= vueltos[i];
+  }
+  return vueltos;
 }
 
 @Injectable()
@@ -22,10 +50,12 @@ export class PagosService {
    * Cobro simple (una parte; sin monto = total exacto, compatibilidad) o
    * mixto (varias partes). Regla de Elis: si lo recibido no alcanza el
    * total se rechaza (no se cobra incompleto); si lo supera, el excedente
-   * es el vuelto y queda registrado en la ÚLTIMA parte (la que completó el
-   * cobro). Solo desde «cobrar» (cocina → cobrar → pagado). Cada pago
-   * guarda lo recibido, la tasa vigente de ese instante y su monto en Bs,
-   * congelados; el cierre suma el neto (recibido - vuelto) por método.
+   * es el vuelto. El vuelto se asigna desde la última parte hacia atrás,
+   * sin superar lo recibido en ninguna parte (ningún método queda
+   * negativo). Solo desde «cobrar» (cocina → cobrar → pagado). Cada pago
+   * guarda lo recibido (en Bs, el monto real si vino montoBs), la tasa
+   * vigente de ese instante y su monto en Bs, congelados; el cierre suma
+   * el neto (recibido - vuelto) por método.
    */
   async cobrar(
     pedidoId: string,
@@ -40,8 +70,26 @@ export class PagosService {
       const metodo = await this.repo.metodo(parte.metodoId);
       if (!metodo) throw new NotFoundError('Método de pago no encontrado');
       if (!metodo.activo)
-        throw new ConflictError(`El método «${metodo.nombre}» está desactivado`);
+        throw new ConflictError(
+          `El método «${metodo.nombre}» está desactivado`,
+        );
       metodos.set(parte.metodoId, metodo);
+    }
+    if (
+      partes.length > 1 &&
+      partes.some((p) => p.montoUsd === undefined && p.montoBs === undefined)
+    )
+      throw new InvalidInputError(
+        'En el pago mixto cada parte necesita montoUsd o montoBs',
+      );
+    for (const parte of partes) {
+      if (
+        parte.montoBs !== undefined &&
+        metodos.get(parte.metodoId)!.moneda !== 'bs'
+      )
+        throw new InvalidInputError(
+          'montoBs solo aplica a métodos de pago en bolívares',
+        );
     }
 
     const pagoIds = await this.repo.transaccionCobro(async (tx) => {
@@ -54,22 +102,39 @@ export class PagosService {
           { estado },
         );
       }
+      const tasa = await tx.tasaVigente();
       const totalCent = Math.round(pedido.totalUsd * 100);
-      const montos = partes.map((p) =>
-        p.montoUsd === undefined ? totalCent : Math.round(p.montoUsd * 100),
-      );
+      const montos = partes.map((p) => {
+        if (p.montoUsd !== undefined) return Math.round(p.montoUsd * 100);
+        if (p.montoBs !== undefined)
+          return Math.round(bsAUsd(p.montoBs, tasa) * 100);
+        return totalCent;
+      });
       if (montos.some((m) => m <= 0))
-        throw new InvalidInputError('Cada parte del pago mixto debe ser mayor que cero');
+        throw new InvalidInputError(
+          'Cada parte del pago mixto debe ser mayor que cero',
+        );
+      /* montoBs real y montoUsd deben contar la misma historia: el $
+         redondeado a centavos puede diferir del Bs real en hasta medio
+         centavo convertido; se tolera un centavo. Fuera de eso es un
+         dato incoherente que distorsionaría la caja en Bs. */
+      for (const [i, parte] of partes.entries()) {
+        if (parte.montoBs === undefined || parte.montoUsd === undefined)
+          continue;
+        const esperadoBs = (montos[i] / 100) * tasa;
+        if (Math.abs(parte.montoBs - esperadoBs) > tasa * 0.01 + 0.01)
+          throw new InvalidInputError(
+            `El monto en Bs (${parte.montoBs}) no corresponde al monto en $ (${parte.montoUsd}) con la tasa ${tasa}`,
+          );
+      }
       const suma = montos.reduce((a, b) => a + b, 0);
       if (suma < totalCent)
         throw new InvalidInputError(
           `Faltan $${((totalCent - suma) / 100).toFixed(2)} para completar el total de $${pedido.totalUsd.toFixed(2)}; no se puede cobrar incompleto`,
         );
-      const excedenteCent = suma - totalCent;
-      const tasa = await tx.tasaVigente();
+      const vueltos = repartirVuelto(montos, suma - totalCent);
       const ids: string[] = [];
       for (const [i, parte] of partes.entries()) {
-        const vueltoUsd = i === partes.length - 1 ? excedenteCent / 100 : 0;
         ids.push(
           await tx.insertarPago({
             pedidoId,
@@ -79,14 +144,17 @@ export class PagosService {
               montos[i] / 100,
               metodos.get(parte.metodoId)!.moneda,
               tasa,
-              vueltoUsd,
+              vueltos[i] / 100,
+              parte.montoBs ?? null,
             ),
           }),
         );
       }
       return ids;
     });
-    const vistas = await Promise.all(pagoIds.map((id) => this.repo.obtener(id)));
+    const vistas = await Promise.all(
+      pagoIds.map((id) => this.repo.obtener(id)),
+    );
     return vistas.filter((v): v is PagoVista => v !== null);
   }
 
