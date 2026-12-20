@@ -10,6 +10,7 @@ import { ConfiguracionService } from '../application/configuracion.service';
 import {
   ActualizarNegocioDto,
   GuardarCarteleraDto,
+  LimpiarDto,
   ReiniciarDto,
 } from './configuracion.dto';
 
@@ -55,6 +56,26 @@ export class ConfiguracionController {
   reiniciar(@Body() dto: ReiniciarDto, @CurrentUser() sesion: SesionActual) {
     void dto.confirmar; // la validación exige el literal REINICIAR
     return this.config.reiniciarDatosPrueba(sesion.usuarioId);
+  }
+
+  @RequirePermissions('usuarios')
+  @Get('sistema/inventario')
+  inventario() {
+    return this.config.inventario();
+  }
+
+  @RequirePermissions('usuarios')
+  @Get('sistema/respaldo')
+  respaldo() {
+    return this.config.respaldo();
+  }
+
+  /** Limpieza de pruebas: conserva platos, categorías y admin. */
+  @RequirePermissions('usuarios')
+  @Post('sistema/limpiar-pruebas')
+  limpiar(@Body() dto: LimpiarDto, @CurrentUser() sesion: SesionActual) {
+    void dto.confirmar;
+    return this.config.limpiarPruebas(sesion.usuarioId);
   }
 
   /** Pantalla TV del local: pública, sin login. */

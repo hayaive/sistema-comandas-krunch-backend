@@ -92,3 +92,8 @@ export class ReiniciarDto {
   @IsIn(['REINICIAR'])
   confirmar: string;
 }
+
+export class LimpiarDto {
+  @IsIn(['LIMPIAR'])
+  confirmar: string;
+}

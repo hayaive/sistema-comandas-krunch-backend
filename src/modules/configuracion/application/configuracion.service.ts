@@ -5,6 +5,8 @@ import { ForbiddenError } from '../../../shared/domain/errors';
 import {
   type Cartelera,
   type ConfigNegocio,
+  type InventarioSistema,
+  type ResultadoLimpieza,
   type ResultadoReinicio,
   validarSecciones,
   type VistaTv,
@@ -50,6 +52,33 @@ export class ConfiguracionService {
         `jornadas=${resultado.jornadas} platos=${resultado.platos}`,
     );
     return resultado;
+  }
+
+  inventario(): Promise<InventarioSistema> {
+    return this.repo.inventario();
+  }
+  respaldo(): Promise<Record<string, unknown>> {
+    return this.repo.respaldo();
+  }
+  async limpiarPruebas(usuarioId: string): Promise<ResultadoLimpieza> {
+    const habilitado =
+      this.config?.get('ALLOW_DATA_RESET', { infer: true }) === 'true';
+    if (!habilitado) {
+      this.logger.warn(
+        `Limpieza de pruebas RECHAZADA (ALLOW_DATA_RESET no está en true); usuario=${usuarioId}`,
+      );
+      throw new ForbiddenError(
+        'La limpieza de pruebas está deshabilitada en este servidor (ALLOW_DATA_RESET).',
+      );
+    }
+    this.logger.warn(
+      `Limpieza de pruebas EJECUTÁNDOSE a petición del usuario=${usuarioId}`,
+    );
+    const r = await this.repo.limpiarPruebas();
+    this.logger.warn(
+      `Limpieza de pruebas COMPLETADA por usuario=${usuarioId}: pedidos=${r.pedidos} pagos=${r.pagos} jornadas=${r.jornadas} usuarios=${r.usuarios}`,
+    );
+    return r;
   }
 
   negocio(): Promise<ConfigNegocio> {
