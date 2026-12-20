@@ -2,6 +2,8 @@ import type {
   Cartelera,
   ConfigNegocio,
   PlatoTv,
+  InventarioSistema,
+  ResultadoLimpieza,
   ResultadoReinicio,
 } from '../domain/configuracion';
 
@@ -32,4 +34,7 @@ export abstract class ConfiguracionRepository {
    * métodos de pago, configuración, cartelera (secciones) y tasa.
    */
   abstract reiniciarDatosPrueba(): Promise<ResultadoReinicio>;
+  abstract inventario(): Promise<InventarioSistema>;
+  abstract respaldo(): Promise<Record<string, unknown>>;
+  abstract limpiarPruebas(): Promise<ResultadoLimpieza>;
 }

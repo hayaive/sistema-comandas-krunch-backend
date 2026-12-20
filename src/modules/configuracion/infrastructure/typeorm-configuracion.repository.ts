@@ -7,6 +7,8 @@ import type {
   Cartelera,
   ConfigNegocio,
   PlatoTv,
+  InventarioSistema,
+  ResultadoLimpieza,
   ResultadoReinicio,
 } from '../domain/configuracion';
 import { ConfiguracionEntity } from './configuracion.entity';
@@ -156,6 +158,105 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
          abierta, igual que el seed de una instalación nueva. */
       await tx.query('insert into jornadas (numero) values (1)');
       return resultado;
+    });
+  }
+
+  async inventario(): Promise<InventarioSistema> {
+    const fila = await one<InventarioSistema>(
+      this.db,
+      `SELECT
+      (SELECT count(*)::int FROM platos) AS platos,
+      (SELECT count(*)::int FROM categorias) AS categorias,
+      (SELECT count(*)::int FROM pedidos) AS pedidos,
+      (SELECT count(*)::int FROM pagos) AS pagos,
+      (SELECT count(*)::int FROM jornadas) AS jornadas,
+      (SELECT count(*)::int FROM usuarios) AS usuarios,
+      (SELECT count(*)::int FROM sesiones) AS sesiones,
+      (SELECT count(*)::int FROM metodos_pago) AS "metodosPago",
+      (SELECT count(*)::int FROM tasa_historial) AS tasas`,
+    );
+    return fila!;
+  }
+
+  async respaldo(): Promise<Record<string, unknown>> {
+    const tablas = [
+      'categorias',
+      'platos',
+      'metodos_pago',
+      'tasa_historial',
+      'jornadas',
+      'pedidos',
+      'pedido_items',
+      'pagos',
+      'configuracion',
+      'cartelera_secciones',
+      'cartelera_seccion_platos',
+    ];
+    const datos: Record<string, unknown> = {
+      generadoEl: new Date().toISOString(),
+      inventario: await this.inventario(),
+    };
+    for (const t of tablas)
+      datos[t] = (
+        await rows<{ fila: unknown }>(
+          this.db,
+          `SELECT to_jsonb(x) AS fila FROM ${t} x`,
+        )
+      ).map((x) => x.fila);
+    datos.usuarios = await rows(
+      this.db,
+      `SELECT id, username, nombre, rol_id AS "rolId", activo, creado_el AS "creadoEl" FROM usuarios`,
+    );
+    datos.plato_fotos = await rows(
+      this.db,
+      `SELECT plato_id AS "platoId", tipo, octet_length(datos) AS bytes, actualizado_el AS "actualizadoEl" FROM plato_fotos`,
+    );
+    return datos;
+  }
+
+  limpiarPruebas(): Promise<ResultadoLimpieza> {
+    return this.db.transaction(async (tx) => {
+      const contar = async (tabla: string, where = ''): Promise<number> =>
+        (
+          await one<{ n: number }>(
+            tx,
+            `SELECT count(*)::int AS n FROM ${tabla} ${where}`,
+          )
+        )?.n ?? 0;
+      const admin = await one<{ username: string }>(
+        tx,
+        `SELECT username FROM usuarios WHERE username='admin'`,
+      );
+      if (!admin)
+        throw new Error('No existe el usuario admin; limpieza abortada');
+      const r: ResultadoLimpieza = {
+        pedidos: await contar('pedidos'),
+        pagos: await contar('pagos'),
+        jornadas: await contar('jornadas'),
+        usuarios: await contar('usuarios', `WHERE username <> 'admin'`),
+        sesiones: await contar('sesiones'),
+        tasas: Math.max(0, (await contar('tasa_historial')) - 1),
+        conservados: {
+          platos: await contar('platos'),
+          categorias: await contar('categorias'),
+          admin: admin.username,
+        },
+      };
+      const tasa = await one<{ tasa: number; creadoEl: Date }>(
+        tx,
+        `SELECT tasa, origen, creado_el AS "creadoEl" FROM tasa_historial ORDER BY creado_el DESC LIMIT 1`,
+      );
+      await tx.query('TRUNCATE pagos, pedidos, jornadas CASCADE');
+      await tx.query('DELETE FROM sesiones');
+      await tx.query('TRUNCATE tasa_historial');
+      if (tasa)
+        await tx.query(
+          `INSERT INTO tasa_historial (tasa, origen, cambiado_por_id, creado_el) VALUES ($1,'semilla',NULL,$2)`,
+          [tasa.tasa, tasa.creadoEl],
+        );
+      await tx.query(`DELETE FROM usuarios WHERE username <> 'admin'`);
+      await tx.query('INSERT INTO jornadas (numero) VALUES (1)');
+      return r;
     });
   }
 }

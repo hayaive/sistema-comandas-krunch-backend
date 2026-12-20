@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.13.1] - 2026-12-20
+### Añadido
+- **Limpieza de pruebas**: `GET /sistema/inventario`, `GET /sistema/respaldo` (sin hashes) y `POST /sistema/limpiar-pruebas` (confirmación `LIMPIAR`, permiso `usuarios`, guarda `ALLOW_DATA_RESET=true`). Borra pedidos, pagos, jornadas/cierres, sesiones, historial de tasas salvo la vigente y usuarios no admin en una transacción; conserva platos con fotos, categorías, admin, métodos de pago y cartelera, y deja jornada n.º 1 abierta.
+
 ## [1.13.0] - 2026-12-20
 ### Corregido (auditoría 2026-12-20, hallazgos backend)
 - **Cierre**: `numPedidos` cuenta pedidos únicos, no partes de pago (ticket promedio correcto con cobro mixto).

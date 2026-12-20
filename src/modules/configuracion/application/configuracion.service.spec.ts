@@ -26,6 +26,17 @@ function setup(c: Cartelera) {
     reiniciarDatosPrueba: jest
       .fn()
       .mockResolvedValue({ pagos: 1, pedidos: 2, jornadas: 1, platos: 3 }),
+    inventario: jest.fn().mockResolvedValue({}),
+    respaldo: jest.fn().mockResolvedValue({}),
+    limpiarPruebas: jest.fn().mockResolvedValue({
+      pedidos: 2,
+      pagos: 1,
+      jornadas: 1,
+      usuarios: 1,
+      sesiones: 3,
+      tasas: 4,
+      conservados: { platos: 5, categorias: 2, admin: 'admin' },
+    }),
   };
   return {
     repo,
@@ -93,5 +104,25 @@ describe('reinicio de datos: guarda de entorno', () => {
       platos: 3,
     });
     expect(repo.reiniciarDatosPrueba).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('limpieza de pruebas: guarda de entorno', () => {
+  it('deshabilitada por defecto → 403 y no borra', async () => {
+    const { service, repo } = setup(cartelera);
+    await expect(service.limpiarPruebas('u1')).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(repo.limpiarPruebas).not.toHaveBeenCalled();
+  });
+  it('con ALLOW_DATA_RESET=true → ejecuta conservando platos/categorías/admin', async () => {
+    const { repo } = setup(cartelera);
+    const service = new ConfiguracionService(
+      repo as unknown as ConfiguracionRepository,
+      { get: jest.fn().mockReturnValue('true') } as never,
+    );
+    await expect(service.limpiarPruebas('u1')).resolves.toMatchObject({
+      conservados: { platos: 5, categorias: 2, admin: 'admin' },
+    });
   });
 });

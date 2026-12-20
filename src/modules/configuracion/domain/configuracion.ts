@@ -82,3 +82,25 @@ export interface ResultadoReinicio {
   pagos: number;
   jornadas: number;
 }
+
+export interface InventarioSistema {
+  platos: number;
+  categorias: number;
+  pedidos: number;
+  pagos: number;
+  jornadas: number;
+  usuarios: number;
+  sesiones: number;
+  metodosPago: number;
+  tasas: number;
+}
+
+export interface ResultadoLimpieza {
+  pedidos: number;
+  pagos: number;
+  jornadas: number;
+  usuarios: number;
+  sesiones: number;
+  tasas: number;
+  conservados: { platos: number; categorias: number; admin: string };
+}
