@@ -95,6 +95,11 @@ export class CrearPlatoDto {
   @IsOptional()
   @IsInt()
   orden: number = 0;
+
+  /** Solo con true explícito se acepta precio 0 (plato de cortesía). */
+  @IsOptional()
+  @IsBoolean()
+  permitirPrecioCero: boolean = false;
 }
 
 export class ActualizarPlatoDto {
@@ -135,6 +140,11 @@ export class ActualizarPlatoDto {
   @IsOptional()
   @IsInt()
   orden?: number;
+
+  /** Solo con true explícito se acepta precio 0 (plato de cortesía). */
+  @IsOptional()
+  @IsBoolean()
+  permitirPrecioCero?: boolean;
 }
 
 export class ListarPlatosDto extends PageQueryDto {

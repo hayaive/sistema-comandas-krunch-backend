@@ -225,6 +225,9 @@ create table pedidos (
   -- Última edición (migración 1765400000000): el frontend muestra «Editado HH:MM · quién».
   editado_el        timestamptz,
   editado_por_id    uuid references usuarios(id) on delete restrict,
+  -- Idempotencia de creación (migración 1766200000000): clave opcional del
+  -- cliente; reintentar con la misma clave no duplica el pedido.
+  clave_idempotencia text,
   unique (jornada_id, numero_dia),
   check (estado <> 'cobrar' or listo_el is not null),
   check (estado <> 'pagado' or cobrado_el is not null),
@@ -238,6 +241,8 @@ create table pedidos (
 -- Tablero de cocina / por cobrar: solo los pedidos vivos (pocas filas siempre).
 create index pedidos_activos_idx on pedidos (creado_el)
   where estado in ('cocina','cobrar');
+create unique index pedidos_idempotencia_uq on pedidos (tomado_por_id, clave_idempotencia)
+  where clave_idempotencia is not null;
 
 create trigger trg_pedido_jornada_abierta
   before insert or update on pedidos

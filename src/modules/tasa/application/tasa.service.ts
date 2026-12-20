@@ -24,14 +24,33 @@ export class TasaService {
     return tasa;
   }
 
-  /** Cambiar la tasa agrega un registro inmutable (§7.9); si es igual a la vigente no inserta. */
+  /**
+   * Cambiar la tasa agrega un registro inmutable (§7.9); si es igual a la
+   * vigente no inserta. Guarda de salto: una variación mayor de ±50 %
+   * respecto a la vigente (un dedazo: 939 → 93,9) se rechaza salvo
+   * confirmación explícita (confirmarSalto). La tasa de la semilla no
+   * sirve de referencia, igual que en la sincronización BCV.
+   */
   async cambiar(
     tasa: number,
     usuarioId: string,
+    confirmarSalto = false,
   ): Promise<{ cambiada: boolean; tasa: TasaVista }> {
     const vigente = await this.repo.vigente();
     if (vigente && esMismaTasa(vigente.tasa, tasa))
       return { cambiada: false, tasa: vigente };
+    if (vigente && vigente.origen !== 'semilla' && !confirmarSalto) {
+      const rechazo = motivoRechazo(tasa, vigente.tasa);
+      if (rechazo)
+        throw new ConflictError(
+          `La tasa manual ${rechazo}. Si es correcta, repite con confirmarSalto: true`,
+          {
+            tasaVigente: vigente.tasa,
+            tasaNueva: tasa,
+            requiereConfirmacion: true,
+          },
+        );
+    }
     return {
       cambiada: true,
       tasa: await this.repo.registrar(tasa, 'manual', usuarioId),

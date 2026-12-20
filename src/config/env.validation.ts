@@ -41,6 +41,15 @@ export class Env {
   @IsOptional()
   @IsString()
   CORS_ORIGIN?: string;
+
+  /**
+   * Guarda dura del reinicio de datos (TRUNCATE): deshabilitado por defecto
+   * en todo entorno, producción incluida. Solo el valor exacto «true» lo
+   * habilita, y debe ponerse a propósito en el servidor para una ventana
+   * de mantenimiento y quitarse después.
+   */
+  @IsIn(['true', 'false'])
+  ALLOW_DATA_RESET: string = 'false';
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {

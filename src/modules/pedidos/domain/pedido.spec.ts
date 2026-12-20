@@ -11,7 +11,13 @@ import {
 } from './pedido';
 
 const platos: PlatoVendible[] = [
-  { id: 'a', nombre: 'Pepito', precioUsd: 6.5, moneda: 'usd', disponible: true },
+  {
+    id: 'a',
+    nombre: 'Pepito',
+    precioUsd: 6.5,
+    moneda: 'usd',
+    disponible: true,
+  },
   { id: 'b', nombre: 'Malta', precioUsd: 0.1, moneda: 'usd', disponible: true },
   { id: 'c', nombre: 'Alitas', precioUsd: 7, moneda: 'usd', disponible: false },
 ];
@@ -67,8 +73,20 @@ describe('armarPedido', () => {
 
 describe('armarPedido · moneda por plato (Elis 2026-12-14)', () => {
   const mixtos: PlatoVendible[] = [
-    { id: 'bs', nombre: 'Chilena', precioUsd: 1000, moneda: 'bs', disponible: true },
-    { id: 'usd', nombre: 'Malta', precioUsd: 1, moneda: 'usd', disponible: true },
+    {
+      id: 'bs',
+      nombre: 'Chilena',
+      precioUsd: 1000,
+      moneda: 'bs',
+      disponible: true,
+    },
+    {
+      id: 'usd',
+      nombre: 'Malta',
+      precioUsd: 1,
+      moneda: 'usd',
+      disponible: true,
+    },
   ];
 
   it('plato Bs 1.000 fijo a tasa 939 equivale a $1.06; plato $1 equivale a Bs 939', () => {
@@ -82,8 +100,18 @@ describe('armarPedido · moneda por plato (Elis 2026-12-14)', () => {
       '',
       939,
     );
-    expect(p.items[0]).toMatchObject({ moneda: 'bs', precio: 1000, precioUsd: 1.06, precioBs: 1000 });
-    expect(p.items[1]).toMatchObject({ moneda: 'usd', precio: 1, precioUsd: 1, precioBs: 939 });
+    expect(p.items[0]).toMatchObject({
+      moneda: 'bs',
+      precio: 1000,
+      precioUsd: 1.06,
+      precioBs: 1000,
+    });
+    expect(p.items[1]).toMatchObject({
+      moneda: 'usd',
+      precio: 1,
+      precioUsd: 1,
+      precioBs: 939,
+    });
     expect(p.totalUsd).toBe(2.06);
     expect(p.totalBs).toBe(1939);
     expect(p.tasaBcv).toBe(939);
@@ -108,9 +136,21 @@ describe('armarPedido · moneda por plato (Elis 2026-12-14)', () => {
 
   it('sin tasa, un plato en Bs no se vende; uno en $ sí (totalBs null)', () => {
     expect(() =>
-      armarPedido([{ platoId: 'bs', cantidad: 1, nota: '' }], mixtos, '', '', null),
+      armarPedido(
+        [{ platoId: 'bs', cantidad: 1, nota: '' }],
+        mixtos,
+        '',
+        '',
+        null,
+      ),
     ).toThrow(ConflictError);
-    const p = armarPedido([{ platoId: 'usd', cantidad: 1, nota: '' }], mixtos, '', '', null);
+    const p = armarPedido(
+      [{ platoId: 'usd', cantidad: 1, nota: '' }],
+      mixtos,
+      '',
+      '',
+      null,
+    );
     expect(p.totalBs).toBeNull();
   });
 });
@@ -118,8 +158,24 @@ describe('armarPedido · moneda por plato (Elis 2026-12-14)', () => {
 describe('editarPedido', () => {
   // Vendido a 6.00; hoy el Pepito vale 6.50 en el menú.
   const actuales: ItemActual[] = [
-    { id: 'i1', platoId: 'a', nombrePlato: 'Pepito viejo', moneda: 'usd', precio: 6, precioUsd: 6, precioBs: null },
-    { id: 'i2', platoId: 'b', nombrePlato: 'Malta', moneda: 'usd', precio: 0.1, precioUsd: 0.1, precioBs: null },
+    {
+      id: 'i1',
+      platoId: 'a',
+      nombrePlato: 'Pepito viejo',
+      moneda: 'usd',
+      precio: 6,
+      precioUsd: 6,
+      precioBs: null,
+    },
+    {
+      id: 'i2',
+      platoId: 'b',
+      nombrePlato: 'Malta',
+      moneda: 'usd',
+      precio: 0.1,
+      precioUsd: 0.1,
+      precioBs: null,
+    },
   ];
 
   it('conserva nombre/precio copiados, agrega con el precio actual, quita lo omitido y recalcula', () => {
@@ -221,7 +277,17 @@ describe('editarPedido', () => {
   it('un item cuyo plato se borró (plato_id null) se puede seguir editando', () => {
     const p = editarPedido(
       'cocina',
-      [{ id: 'i9', platoId: null, nombrePlato: 'Retirado', moneda: 'usd', precio: 2, precioUsd: 2, precioBs: null }],
+      [
+        {
+          id: 'i9',
+          platoId: null,
+          nombrePlato: 'Retirado',
+          moneda: 'usd',
+          precio: 2,
+          precioUsd: 2,
+          precioBs: null,
+        },
+      ],
       [{ itemId: 'i9', platoId: 'a', cantidad: 2, nota: '' }],
       platos,
       '',
@@ -229,5 +295,92 @@ describe('editarPedido', () => {
     );
     expect(p.items[0]).toMatchObject({ platoId: null, precioUsd: 2 });
     expect(p.totalUsd).toBe(4);
+  });
+
+  it('plato en Bs que redondea a $0.00 no se vende', () => {
+    expect(() =>
+      armarPedido(
+        [{ platoId: 'mini', cantidad: 1, nota: '' }],
+        [
+          {
+            id: 'mini',
+            nombre: 'Mini',
+            precioUsd: 4.69,
+            moneda: 'bs',
+            disponible: true,
+          },
+        ],
+        'Ana',
+        '',
+        939,
+      ),
+    ).toThrow(InvalidInputError);
+  });
+});
+
+describe('editarPedido · totalBs completo', () => {
+  it('recalcula precioBs de items sin él con la tasa snapshot y totalBs suma todo', () => {
+    const p = editarPedido(
+      'cobrar',
+      [
+        {
+          id: 'i1',
+          platoId: 'a',
+          nombrePlato: 'Pepito',
+          moneda: 'usd',
+          precio: 6,
+          precioUsd: 6,
+          precioBs: null,
+        },
+      ],
+      [
+        { itemId: 'i1', platoId: 'a', cantidad: 1, nota: '' },
+        { platoId: 'b', cantidad: 2, nota: '' },
+      ],
+      platos,
+      'Ana',
+      '',
+      200, // tasa de hoy
+      100, // tasa snapshot del pedido
+    );
+    // i1: $6 × 100 (snapshot) = Bs 600; nuevo Malta $0.10 × 200 = Bs 20 c/u.
+    expect(p.items[0].precioBs).toBe(600);
+    expect(p.totalBs).toBe(640);
+  });
+
+  it('sin tasa para completar, totalBs es null (nunca parcial)', () => {
+    const p = editarPedido(
+      'cocina',
+      [
+        {
+          id: 'i1',
+          platoId: 'a',
+          nombrePlato: 'Pepito',
+          moneda: 'usd',
+          precio: 6,
+          precioUsd: 6,
+          precioBs: 600,
+        },
+        {
+          id: 'i2',
+          platoId: 'b',
+          nombrePlato: 'Malta',
+          moneda: 'usd',
+          precio: 1,
+          precioUsd: 1,
+          precioBs: null,
+        },
+      ],
+      [
+        { itemId: 'i1', platoId: 'a', cantidad: 1, nota: '' },
+        { itemId: 'i2', platoId: 'b', cantidad: 1, nota: '' },
+      ],
+      platos,
+      'Ana',
+      '',
+      null,
+      null,
+    );
+    expect(p.totalBs).toBeNull();
   });
 });

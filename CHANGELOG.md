@@ -3,6 +3,24 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.13.0] - 2026-12-20
+### Corregido (auditoría 2026-12-20, hallazgos backend)
+- **Cierre**: `numPedidos` cuenta pedidos únicos, no partes de pago (ticket promedio correcto con cobro mixto).
+- **Vuelto**: nunca supera lo recibido en la parte a la que se asigna; si el excedente supera la última parte se redistribuye hacia atrás. Ningún método queda negativo en el desglose.
+- **Bs real recibido**: `POST /pedidos/:id/cobro` acepta `montoBs` (cobro simple y por parte) y lo guarda tal cual, sin reconstruirlo desde el $ redondeado (Bs 5.000 a tasa 939 ya no se registra Bs 4.995,48); el vuelto en Bs sale de lo recibido menos lo debido. Compatible con el frontend actual (campo opcional; `montoUsd` sigue mandando para el total, con coherencia validada).
+- **Vista de pedido duplicada**: el listado ya no duplica pedidos con cobro mixto (join lateral con la primera parte en `pago`, compatibilidad) y expone todas las partes en el campo nuevo `pagos[]`; la paginación cuadra.
+- **Reinicio de datos (TRUNCATE)**: guarda dura de entorno `ALLOW_DATA_RESET` (deshabilitado por defecto en todo entorno, producción incluida; solo `true` exacto lo habilita) y auditoría en log con el usuario en cada intento/ejecución. Sin la variable, responde 403.
+- **Anular pedido pagado** exige permiso fuerte (`cierre` o `usuarios`), no solo caja; la guarda va en el UPDATE.
+- **Cierre idempotente**: reintentar el cierre sobre la jornada nueva sin movimientos (último cierre hace ≤10 min) devuelve el cierre existente en vez de cerrar la jornada vacía.
+- **Crear pedido idempotente** con `claveIdempotencia` opcional (o header `Idempotency-Key`): el reintento devuelve el pedido original. Migración `IdempotenciaPedido1766200000000` (**exige `npm run migration:run` al desplegar**).
+- **`totalBs` completo al editar**: se recalcula el `precioBs` de items que no lo traían con la tasa snapshot del pedido y se persiste; si no se puede completar, `totalBs` es `null`, nunca parcial.
+- **Precios**: plato en Bs que redondea a $0.00 rechazado (al crear/editar y al vender); precio 0 solo con `permitirPrecioCero: true` explícito.
+- **Históricos**: `metadata.truncado` + `metadata.total` en listados paginados (cierres, tasa) y en el histórico de ventas (tope 1.000, antes truncaba en silencio).
+- **Tasa manual**: salto mayor de ±50 % vs la vigente se rechaza salvo `confirmarSalto: true` (la semilla no es referencia).
+- **Editar pedidos**: el autor edita los suyos; editar el de otro exige `cobrar`, `cierre` o `usuarios`.
+- **Producción**: `GET /health` público (estado + base de datos), sin `x-powered-by`, headers de seguridad (nosniff, frame DENY, referrer; HSTS/CSP en producción).
+- **CI**: GitHub Actions en PR y main con lint, tests unitarios, build y e2e contra Postgres. Suite e2e reparada (corre todas las migraciones; referencia obligatoria; cobro como lista). Lint: 28 errores → 0. Tests: 88 → 123.
+
 ## [1.12.0] - 2026-12-14
 ### Cambiado
 - Regla de cobro de Elis: si lo recibido no alcanza el total, el cobro se rechaza («Faltan $x para completar el total de $y; no se puede cobrar incompleto»); si lo supera, se procesa y el excedente queda como vuelto auditable en la última parte (`pagos.vuelto_usd`/`vuelto_bs`, migración `VueltoCobro1766100000000`, **exige `npm run migration:run` al desplegar**). `pagos.monto_usd`/`monto_bs` guardan lo RECIBIDO por parte; el cierre suma el neto por método (recibido − vuelto), así las ventas siguen siendo el total del pedido. `POST /pedidos/:id/cobro` acepta `montoUsd` (lo recibido) junto a `metodoId` en el cobro simple y `pagos` desde una sola parte; sin monto sigue cobrando el total exacto. `PagoVista`, el histórico de ventas y el pago embebido en el pedido exponen `vueltoUsd`/`vueltoBs`.

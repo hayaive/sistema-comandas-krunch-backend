@@ -5,6 +5,9 @@ export type Moneda = 'usd' | 'bs';
 
 /** Un pago de un pedido «pagado» de la jornada que se cierra. */
 export interface PagoCobrado {
+  /** Pedido al que pertenece esta parte: un cobro mixto tiene varias partes
+   * del MISMO pedido y cuenta una sola vez en numPedidos/ticket promedio. */
+  pedidoId: string;
   metodo: string;
   moneda: Moneda;
   /** Lo recibido en esta parte. */
@@ -67,7 +70,9 @@ export function calcularCierre(pagos: PagoCobrado[]): ResumenCierre {
     }
   >();
   let totalCentavos = 0;
+  const pedidos = new Set<string>();
   for (const p of pagos) {
+    pedidos.add(p.pedidoId);
     const clave = `${p.metodo}\u0000${p.moneda}`;
     const g = grupos.get(clave) ?? {
       metodo: p.metodo,
@@ -96,7 +101,7 @@ export function calcularCierre(pagos: PagoCobrado[]): ResumenCierre {
     }));
   return {
     totalUsd: deCentavos(totalCentavos),
-    numPedidos: pagos.length,
+    numPedidos: pedidos.size,
     desglose,
   };
 }

@@ -19,7 +19,9 @@ import { SesionesModule } from './modules/sesiones/sesiones.module';
 import { TasaModule } from './modules/tasa/tasa.module';
 import { UsuariosModule } from './modules/usuarios/usuarios.module';
 import { AllExceptionsFilter } from './shared/infrastructure/http/all-exceptions.filter';
+import { HealthController } from './shared/infrastructure/http/health.controller';
 import { ResponseInterceptor } from './shared/infrastructure/http/response.interceptor';
+import { SeguridadInterceptor } from './shared/infrastructure/http/seguridad';
 import { validationPipe } from './shared/infrastructure/http/validation';
 
 @Module({
@@ -60,12 +62,21 @@ import { validationPipe } from './shared/infrastructure/http/validation';
     TasaModule,
     ConfiguracionModule,
   ],
+  controllers: [HealthController],
   providers: [
     // Orden de los guards: rate limit → JWT → permisos (consulta a la base).
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     { provide: APP_PIPE, useValue: validationPipe },
+    {
+      provide: APP_INTERCEPTOR,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) =>
+        new SeguridadInterceptor(
+          config.get('NODE_ENV', { infer: true }) === 'production',
+        ),
+    },
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],

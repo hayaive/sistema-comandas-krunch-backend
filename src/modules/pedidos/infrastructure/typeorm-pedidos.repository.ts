@@ -6,6 +6,7 @@ import {
   Paginated,
 } from '../../../shared/domain/pagination';
 import { one, rows } from '../../../shared/infrastructure/typeorm/sql';
+import type { Permiso } from '../../../shared/domain/permiso';
 import {
   type FiltroPedidos,
   PedidosRepository,
@@ -31,11 +32,13 @@ const SELECT_VISTA = `
          p.editado_el AS "editadoEn",
          CASE WHEN e.id IS NULL THEN NULL
               ELSE json_build_object('id', e.id, 'nombre', e.nombre) END AS "editadoPor",
-         CASE WHEN pg.id IS NULL THEN NULL
-              ELSE json_build_object('id', pg.id, 'metodo', m.nombre, 'moneda', m.moneda,
-                     'montoUsd', pg.monto_usd, 'montoBs', pg.monto_bs, 'tasaBcv', pg.tasa_bcv,
-                     'vueltoUsd', pg.vuelto_usd, 'vueltoBs', pg.vuelto_bs,
-                     'creadoEl', pg.creado_el) END AS pago,
+         pg.pago AS pago,
+         coalesce((SELECT json_agg(json_build_object('id', x.id, 'metodo', xm.nombre, 'moneda', xm.moneda,
+                            'montoUsd', x.monto_usd, 'montoBs', x.monto_bs, 'tasaBcv', x.tasa_bcv,
+                            'vueltoUsd', x.vuelto_usd, 'vueltoBs', x.vuelto_bs,
+                            'creadoEl', x.creado_el) ORDER BY x.numero)
+                     FROM pagos x JOIN metodos_pago xm ON xm.id = x.metodo_id
+                    WHERE x.pedido_id = p.id), '[]') AS pagos,
          coalesce((SELECT json_agg(json_build_object('id', i.id, 'platoId', i.plato_id,
                             'nombrePlato', i.nombre_plato, 'moneda', i.moneda, 'precio', i.precio,
                             'precioUsd', i.precio_usd, 'precioBs', i.precio_bs,
@@ -46,8 +49,20 @@ const SELECT_VISTA = `
     JOIN usuarios t ON t.id = p.tomado_por_id
     LEFT JOIN usuarios a ON a.id = p.anulado_por_id
     LEFT JOIN usuarios e ON e.id = p.editado_por_id
-    LEFT JOIN pagos pg ON pg.pedido_id = p.id
-    LEFT JOIN metodos_pago m ON m.id = pg.metodo_id`;
+    /* LATERAL con LIMIT 1: pago es la PRIMERA parte del cobro (compatibilidad
+       con el frontend). Un JOIN directo duplicaba el pedido en el listado y
+       rompía la paginación cuando el cobro era mixto; todas las partes van
+       en pagos. */
+    LEFT JOIN LATERAL (
+      SELECT json_build_object('id', x.id, 'metodo', xm.nombre, 'moneda', xm.moneda,
+               'montoUsd', x.monto_usd, 'montoBs', x.monto_bs, 'tasaBcv', x.tasa_bcv,
+               'vueltoUsd', x.vuelto_usd, 'vueltoBs', x.vuelto_bs,
+               'creadoEl', x.creado_el) AS pago
+        FROM pagos x JOIN metodos_pago xm ON xm.id = x.metodo_id
+       WHERE x.pedido_id = p.id
+       ORDER BY x.numero
+       LIMIT 1
+    ) pg ON true`;
 
 /* Por el prefijo jornada_id usa el índice UNIQUE (jornada_id, numero_dia). */
 const WHERE_LISTADO = `
@@ -76,7 +91,53 @@ export class TypeormPedidosRepository extends PedidosRepository {
     return r?.tasa ?? null;
   }
 
-  crear(pedido: PedidoNuevo, tomadoPorId: string): Promise<string | null> {
+  async crear(
+    pedido: PedidoNuevo,
+    tomadoPorId: string,
+    claveIdempotencia?: string,
+  ): Promise<string | null> {
+    /* Idempotencia: reintentar el envío con la misma clave (doble toque,
+       corte de red) devuelve el pedido ya creado, no uno duplicado. */
+    if (claveIdempotencia) {
+      const previo = await this.porClaveIdempotencia(
+        tomadoPorId,
+        claveIdempotencia,
+      );
+      if (previo) return previo;
+    }
+    try {
+      return await this.insertar(pedido, tomadoPorId, claveIdempotencia);
+    } catch (e) {
+      /* Dos envíos simultáneos con la misma clave: el índice único deja
+         pasar uno; el otro rescata el pedido del ganador. */
+      if (claveIdempotencia && esViolacionUnica(e)) {
+        const previo = await this.porClaveIdempotencia(
+          tomadoPorId,
+          claveIdempotencia,
+        );
+        if (previo) return previo;
+      }
+      throw e;
+    }
+  }
+
+  async porClaveIdempotencia(
+    tomadoPorId: string,
+    clave: string,
+  ): Promise<string | null> {
+    const r = await one<{ id: string }>(
+      this.db,
+      'SELECT id FROM pedidos WHERE tomado_por_id = $1 AND clave_idempotencia = $2',
+      [tomadoPorId, clave],
+    );
+    return r?.id ?? null;
+  }
+
+  private insertar(
+    pedido: PedidoNuevo,
+    tomadoPorId: string,
+    claveIdempotencia?: string,
+  ): Promise<string | null> {
     return this.db.transaction(async (m) => {
       // Correlativo atómico (data-model.md): el UPDATE bloquea la fila de la jornada,
       // así dos envíos simultáneos reciben 7 y 8, nunca dos veces el 7.
@@ -90,8 +151,8 @@ export class TypeormPedidosRepository extends PedidosRepository {
 
       const creado = await one<{ id: string }>(
         m,
-        `INSERT INTO pedidos (jornada_id, numero_dia, tipo, referencia, nota_general, tomado_por_id, total_usd, total_bs, tasa_bcv)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        `INSERT INTO pedidos (jornada_id, numero_dia, tipo, referencia, nota_general, tomado_por_id, total_usd, total_bs, tasa_bcv, clave_idempotencia)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
         [
           jornada.id,
           jornada.numero,
@@ -102,6 +163,7 @@ export class TypeormPedidosRepository extends PedidosRepository {
           pedido.totalUsd,
           pedido.totalBs,
           pedido.tasaBcv,
+          claveIdempotencia ?? null,
         ],
       );
       const items = pedido.items;
@@ -180,16 +242,29 @@ export class TypeormPedidosRepository extends PedidosRepository {
     ));
   }
 
+  async permisosDe(usuarioId: string): Promise<Permiso[]> {
+    const filas = await rows<{ clave: Permiso }>(
+      this.db,
+      `SELECT rp.permiso_clave AS clave
+         FROM usuarios u JOIN rol_permisos rp ON rp.rol_id = u.rol_id
+        WHERE u.id = $1`,
+      [usuarioId],
+    );
+    return filas.map((f) => f.clave);
+  }
+
   async anular(
     id: string,
     usuarioId: string,
     motivo: string,
+    permitirPagado: boolean,
   ): Promise<boolean> {
     return !!(await one(
       this.db,
       `UPDATE pedidos SET estado = 'anulado', anulado_el = now(), anulado_por_id = $2, motivo_anulacion = $3
-        WHERE id = $1 AND estado <> 'anulado' RETURNING id`,
-      [id, usuarioId, motivo],
+        WHERE id = $1 AND estado <> 'anulado'
+          AND ($4::boolean OR estado <> 'pagado') RETURNING id`,
+      [id, usuarioId, motivo, permitirPagado],
     ));
   }
 
@@ -200,15 +275,17 @@ export class TypeormPedidosRepository extends PedidosRepository {
       estado: EstadoPedido,
       items: ItemActual[],
       tasaOriginal: number | null,
+      tomadoPorId: string,
     ) => PedidoEditado,
   ): Promise<boolean> {
     return this.db.transaction(async (m) => {
       const pedido = await one<{
         estado: EstadoPedido;
         tasaBcv: number | null;
+        tomadoPorId: string;
       }>(
         m,
-        'SELECT estado, tasa_bcv AS "tasaBcv" FROM pedidos WHERE id = $1 FOR UPDATE',
+        'SELECT estado, tasa_bcv AS "tasaBcv", tomado_por_id AS "tomadoPorId" FROM pedidos WHERE id = $1 FOR UPDATE',
         [id],
       );
       if (!pedido) return false;
@@ -219,7 +296,12 @@ export class TypeormPedidosRepository extends PedidosRepository {
            FROM pedido_items WHERE pedido_id = $1`,
         [id],
       );
-      const p = editar(pedido.estado, actuales, pedido.tasaBcv);
+      const p = editar(
+        pedido.estado,
+        actuales,
+        pedido.tasaBcv,
+        pedido.tomadoPorId,
+      );
       const quedan = p.items.filter((i) => i.id);
       const nuevos = p.items.filter((i) => !i.id);
 
@@ -229,14 +311,17 @@ export class TypeormPedidosRepository extends PedidosRepository {
       );
       if (quedan.length)
         await m.query(
-          `UPDATE pedido_items i SET cantidad = u.cantidad, nota = u.nota
-             FROM unnest($2::uuid[], $3::int[], $4::text[]) AS u(id, cantidad, nota)
+          /* precio_bs también: al editar se completa el equivalente en Bs
+             de items viejos que no lo traían (tasa snapshot del pedido). */
+          `UPDATE pedido_items i SET cantidad = u.cantidad, nota = u.nota, precio_bs = u.precio_bs
+             FROM unnest($2::uuid[], $3::int[], $4::text[], $5::numeric[]) AS u(id, cantidad, nota, precio_bs)
             WHERE i.id = u.id AND i.pedido_id = $1`,
           [
             id,
             quedan.map((i) => i.id),
             quedan.map((i) => i.cantidad),
             quedan.map((i) => i.nota),
+            quedan.map((i) => i.precioBs),
           ],
         );
       if (nuevos.length)
@@ -283,4 +368,10 @@ export class TypeormPedidosRepository extends PedidosRepository {
     );
     return r?.estado ?? null;
   }
+}
+
+/** 23505 = unique_violation de Postgres (índice de idempotencia). */
+function esViolacionUnica(e: unknown): boolean {
+  const err = e as { code?: string; driverError?: { code?: string } };
+  return err?.code === '23505' || err?.driverError?.code === '23505';
 }

@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../../../config/env.validation';
+import { ForbiddenError } from '../../../shared/domain/errors';
 import {
   type Cartelera,
   type ConfigNegocio,
@@ -10,11 +13,43 @@ import { ConfiguracionRepository } from './configuracion.repository';
 
 @Injectable()
 export class ConfiguracionService {
-  constructor(private readonly repo: ConfiguracionRepository) {}
+  private readonly logger = new Logger('ReinicioDatos');
 
-  /** Borra platos, ventas y cierres de prueba; deja categorías y el resto. */
-  reiniciarDatosPrueba(): Promise<ResultadoReinicio> {
-    return this.repo.reiniciarDatosPrueba();
+  constructor(
+    private readonly repo: ConfiguracionRepository,
+    @Optional()
+    private readonly config?: ConfigService<Env, true>,
+  ) {}
+
+  /**
+   * Borra platos, ventas y cierres de prueba; deja categorías y el resto.
+   * GUARDA DURA (auditoría 2026-12-20): deshabilitado por defecto en todo
+   * entorno, producción incluida; solo corre si el servidor trae
+   * ALLOW_DATA_RESET=true puesto a propósito. Cada intento y cada
+   * ejecución quedan en el log con el usuario que lo pidió (auditoría).
+   */
+  async reiniciarDatosPrueba(usuarioId: string): Promise<ResultadoReinicio> {
+    const habilitado =
+      this.config?.get('ALLOW_DATA_RESET', { infer: true }) === 'true';
+    if (!habilitado) {
+      this.logger.warn(
+        `Reinicio de datos RECHAZADO (ALLOW_DATA_RESET no está en true); usuario=${usuarioId}`,
+      );
+      throw new ForbiddenError(
+        'El reinicio de datos está deshabilitado en este servidor (ALLOW_DATA_RESET). ' +
+          'Para usarlo hay que habilitarlo a propósito en el entorno y volver a intentarlo.',
+      );
+    }
+    this.logger.warn(
+      `Reinicio de datos EJECUTÁNDOSE a petición del usuario=${usuarioId}`,
+    );
+    const resultado = await this.repo.reiniciarDatosPrueba();
+    this.logger.warn(
+      `Reinicio de datos COMPLETADO por usuario=${usuarioId}: ` +
+        `pagos=${resultado.pagos} pedidos=${resultado.pedidos} ` +
+        `jornadas=${resultado.jornadas} platos=${resultado.platos}`,
+    );
+    return resultado;
   }
 
   negocio(): Promise<ConfigNegocio> {

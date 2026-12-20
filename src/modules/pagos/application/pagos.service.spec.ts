@@ -1,21 +1,28 @@
-import { ConflictError, NotFoundError } from '../../../shared/domain/errors';
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+} from '../../../shared/domain/errors';
 import { calcularPago } from '../domain/pago';
-import { PagosService } from './pagos.service';
+import { PagosService, repartirVuelto } from './pagos.service';
 import type { CobroTx, MetodoCobro, PagosRepository } from './pagos.repository';
 
 function setup(
   metodo: MetodoCobro | null,
   pedido: { totalUsd: number } | null,
   estado: string | null = null,
+  tasa = 124.5,
 ) {
   const tx: jest.Mocked<CobroTx> = {
     marcarPagado: jest.fn().mockResolvedValue(pedido),
     estadoDe: jest.fn().mockResolvedValue(estado),
-    tasaVigente: jest.fn().mockResolvedValue(124.5),
+    tasaVigente: jest.fn().mockResolvedValue(tasa),
     insertarPago: jest.fn().mockResolvedValue('pago1'),
   };
   const repo = {
-    metodo: jest.fn().mockResolvedValue(metodo),
+    metodo: jest.fn((id: string) =>
+      Promise.resolve(metodo ? { ...metodo, id } : null),
+    ),
     transaccionCobro: jest.fn((fn: (t: CobroTx) => Promise<unknown>) => fn(tx)),
     obtener: jest.fn().mockResolvedValue({ id: 'pago1' }),
     listarPorJornada: jest.fn(),
@@ -185,5 +192,108 @@ describe('cobro', () => {
         vueltoBs: 622.5,
       }),
     );
+  });
+
+  it('repartirVuelto: nunca supera lo recibido en cada parte', () => {
+    // $20 + $1 para un total de $11: excedente $10.
+    expect(repartirVuelto([2000, 100], 1000)).toEqual([900, 100]);
+    expect(repartirVuelto([800, 1000], 500)).toEqual([0, 500]);
+    expect(repartirVuelto([500], 0)).toEqual([0]);
+  });
+
+  it('vuelto mayor que la última parte: se redistribuye y ningún método queda negativo', async () => {
+    const { service, tx } = setup(bs, { totalUsd: 11 });
+    await service.cobrar(
+      'p1',
+      [
+        { metodoId: 'm-ef', montoUsd: 20 },
+        { metodoId: 'm-bs', montoUsd: 1 },
+      ],
+      'u1',
+    );
+    // Última parte: vuelto $1 (neto $0, no -$9); el resto, de la primera.
+    expect(tx.insertarPago).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ montoUsd: 20, vueltoUsd: 9 }),
+    );
+    expect(tx.insertarPago).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ montoUsd: 1, vueltoUsd: 1, vueltoBs: 124.5 }),
+    );
+  });
+
+  it('montoBs real: se guarda tal cual, sin reconstruir desde el $ redondeado', async () => {
+    // Bs 5.000 a tasa 939 = $5.32 redondeado; antes se registraba Bs 4.995,48.
+    const { service, tx } = setup(bs, { totalUsd: 5.32 }, null, 939);
+    await service.cobrar(
+      'p1',
+      [{ metodoId: 'm-bs', montoUsd: 5.32, montoBs: 5000 }],
+      'u1',
+    );
+    expect(tx.insertarPago).toHaveBeenCalledWith(
+      expect.objectContaining({
+        montoUsd: 5.32,
+        montoBs: 5000,
+        vueltoBs: null,
+      }),
+    );
+  });
+
+  it('montoBs real con vuelto: el vuelto en Bs es lo recibido menos lo debido', async () => {
+    // Total $5, pagó Bs 5.000 (=$5.32): vuelto $0.32 = Bs 305 reales.
+    const { service, tx } = setup(bs, { totalUsd: 5 }, null, 939);
+    await service.cobrar(
+      'p1',
+      [{ metodoId: 'm-bs', montoUsd: 5.32, montoBs: 5000 }],
+      'u1',
+    );
+    expect(tx.insertarPago).toHaveBeenCalledWith(
+      expect.objectContaining({
+        montoUsd: 5.32,
+        montoBs: 5000,
+        vueltoUsd: 0.32,
+        vueltoBs: 305,
+      }),
+    );
+  });
+
+  it('solo montoBs: el $ se deduce con la tasa y el Bs queda exacto', async () => {
+    const { service, tx } = setup(bs, { totalUsd: 5.32 }, null, 939);
+    await service.cobrar('p1', [{ metodoId: 'm-bs', montoBs: 5000 }], 'u1');
+    expect(tx.insertarPago).toHaveBeenCalledWith(
+      expect.objectContaining({ montoUsd: 5.32, montoBs: 5000 }),
+    );
+  });
+
+  it('montoBs incoherente con montoUsd, o en método $, se rechaza', async () => {
+    const incoherente = setup(bs, { totalUsd: 5 }, null, 939);
+    await expect(
+      incoherente.service.cobrar(
+        'p1',
+        [{ metodoId: 'm-bs', montoUsd: 100, montoBs: 100 }],
+        'u1',
+      ),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    expect(incoherente.tx.insertarPago).not.toHaveBeenCalled();
+
+    const enDolares = setup({ ...bs, moneda: 'usd' }, { totalUsd: 5 });
+    await expect(
+      enDolares.service.cobrar(
+        'p1',
+        [{ metodoId: 'm-usd', montoUsd: 5, montoBs: 5000 }],
+        'u1',
+      ),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+  });
+
+  it('mixto con una parte sin monto se rechaza', async () => {
+    const { service } = setup(bs, { totalUsd: 10 });
+    await expect(
+      service.cobrar(
+        'p1',
+        [{ metodoId: 'm-bs', montoUsd: 5 }, { metodoId: 'm-bs' }],
+        'u1',
+      ),
+    ).rejects.toBeInstanceOf(InvalidInputError);
   });
 });

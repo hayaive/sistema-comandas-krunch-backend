@@ -19,6 +19,8 @@ export class CategoriaIcono1765600000000 implements MigrationInterface {
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`alter table categorias drop column if exists icono;`);
+    await queryRunner.query(
+      `alter table categorias drop column if exists icono;`,
+    );
   }
 }

@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import type { Env } from './config/env.validation';
+import { aplicarSeguridadHttp } from './shared/infrastructure/http/seguridad';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -13,6 +14,7 @@ async function bootstrap() {
   app.useBodyParser('json', { limit: '1mb' });
   app.useBodyParser('urlencoded', { limit: '1mb', extended: true });
   const config = app.get<ConfigService<Env, true>>(ConfigService);
+  aplicarSeguridadHttp(app.getHttpAdapter().getInstance());
 
   const origins = config.get('CORS_ORIGIN', { infer: true });
   if (origins)

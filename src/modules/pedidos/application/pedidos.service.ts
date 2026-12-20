@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   ConflictError,
+  ForbiddenError,
   InvalidInputError,
   NotFoundError,
 } from '../../../shared/domain/errors';
@@ -24,13 +25,24 @@ export class PedidosService {
     referencia: string,
     notaGeneral: string,
     usuarioId: string,
+    claveIdempotencia?: string,
   ): Promise<PedidoVista> {
+    /* Reintento con la misma clave: el pedido original, sin revalidar el
+       menú (pudo cambiar entre el envío y el reintento). */
+    if (claveIdempotencia) {
+      const previo = await this.repo.porClaveIdempotencia(
+        usuarioId,
+        claveIdempotencia,
+      );
+      if (previo) return this.obtener(previo);
+    }
     const platos = await this.repo.platosPorIds([
       ...new Set(lineas.map((l) => l.platoId)),
     ]);
     const tasa = await this.repo.tasaVigente();
     const pedido = armarPedido(lineas, platos, referencia, notaGeneral, tasa);
-    const id = await this.repo.crear(pedido, usuarioId);
+    /* Con clave de idempotencia, un reintento devuelve el pedido original. */
+    const id = await this.repo.crear(pedido, usuarioId, claveIdempotencia);
     if (!id) throw new ConflictError('No hay una jornada abierta');
     return this.obtener(id);
   }
@@ -48,11 +60,21 @@ export class PedidosService {
     ];
     const platos = ids.length ? await this.repo.platosPorIds(ids) : [];
     const tasa = await this.repo.tasaVigente();
+    const permisos = await this.repo.permisosDe(usuarioId);
     const existe = await this.repo.editar(
       id,
       usuarioId,
-      (estado, items, tasaOriginal) =>
-        editarPedido(
+      (estado, items, tasaOriginal, tomadoPorId) => {
+        /* Propiedad: el mesero edita SUS pedidos; editar el de otro exige
+           caja o un permiso fuerte (cobrar/cierre/usuarios). */
+        if (
+          tomadoPorId !== usuarioId &&
+          !permisos.some((x) => ['cobrar', 'cierre', 'usuarios'].includes(x))
+        )
+          throw new ForbiddenError(
+            'Este pedido lo tomó otra persona: solo su autor o caja pueden editarlo',
+          );
+        return editarPedido(
           estado,
           items,
           lineas,
@@ -61,7 +83,8 @@ export class PedidosService {
           notaGeneral,
           tasa,
           tasaOriginal,
-        ),
+        );
+      },
     );
     if (!existe) throw new NotFoundError('Pedido no encontrado');
     return this.obtener(id);
@@ -90,7 +113,11 @@ export class PedidosService {
     return this.obtener(id);
   }
 
-  /** Anulación con motivo y autor (§15.2). Un pedido anulado no suma en el cierre. */
+  /**
+   * Anulación con motivo y autor (§15.2). Un pedido anulado no suma en el
+   * cierre. Anular un pedido YA PAGADO (sale del cierre: hueco de control
+   * interno) exige permiso fuerte «cierre» o «usuarios», no basta caja.
+   */
   async anular(
     id: string,
     motivo: string,
@@ -99,7 +126,16 @@ export class PedidosService {
     const texto = motivo.trim();
     if (!texto)
       throw new InvalidInputError('El motivo de la anulación es obligatorio');
-    if (!(await this.repo.anular(id, usuarioId, texto))) {
+    const permisos = await this.repo.permisosDe(usuarioId);
+    const permitirPagado = permisos.some(
+      (x) => x === 'cierre' || x === 'usuarios',
+    );
+    if (!(await this.repo.anular(id, usuarioId, texto, permitirPagado))) {
+      const estado = await this.repo.estadoDe(id);
+      if (estado === 'pagado' && !permitirPagado)
+        throw new ForbiddenError(
+          'Anular un pedido pagado exige el permiso de cierre o de usuarios',
+        );
       throw await this.conflicto(
         id,
         'anular',

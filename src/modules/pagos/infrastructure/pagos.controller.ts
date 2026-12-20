@@ -33,10 +33,22 @@ export class ParteCobroDto {
   @IsUUID()
   metodoId: string;
 
+  /** Lo recibido en $ en esta parte. Sin él, se deduce de montoBs. */
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
   @Min(0.01)
   @Max(99_999_999.99)
-  montoUsd: number;
+  montoUsd?: number;
+
+  /**
+   * Lo recibido en Bs REAL en esta parte (solo métodos en Bs): se guarda
+   * tal cual, sin reconstruirlo desde el $ redondeado.
+   */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(99_999_999_999.99)
+  montoBs?: number;
 }
 
 export class CobrarDto {
@@ -52,9 +64,17 @@ export class CobrarDto {
   @Max(99_999_999.99)
   montoUsd?: number;
 
+  /** Lo recibido en Bs REAL en el cobro simple (solo métodos en Bs). */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(99_999_999_999.99)
+  montoBs?: number;
+
   /**
    * Partes por método (mixto, o una sola con lo recibido). La suma debe
-   * alcanzar el total; el excedente queda como vuelto en la última parte.
+   * alcanzar el total; el excedente es vuelto y se asigna desde la última
+   * parte hacia atrás sin superar lo recibido en ninguna parte.
    */
   @IsOptional()
   @IsArray()
@@ -96,7 +116,13 @@ export class PagosController {
       pedidoId,
       dto.pagos ??
         (dto.metodoId
-          ? [{ metodoId: dto.metodoId, montoUsd: dto.montoUsd }]
+          ? [
+              {
+                metodoId: dto.metodoId,
+                montoUsd: dto.montoUsd,
+                montoBs: dto.montoBs,
+              },
+            ]
           : []),
       sesion.usuarioId,
     );
