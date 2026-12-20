@@ -2,6 +2,7 @@ import type {
   Cartelera,
   ConfigNegocio,
   PlatoTv,
+  ResultadoLimpieza,
   ResultadoReinicio,
 } from '../domain/configuracion';
 
@@ -32,4 +33,7 @@ export abstract class ConfiguracionRepository {
    * métodos de pago, configuración, cartelera (secciones) y tasa.
    */
   abstract reiniciarDatosPrueba(): Promise<ResultadoReinicio>;
+  abstract inventario(): Promise<Record<string, number>>;
+  abstract respaldo(): Promise<Record<string, unknown>>;
+  abstract limpiarPruebas(usuarioId: string): Promise<ResultadoLimpieza>;
 }

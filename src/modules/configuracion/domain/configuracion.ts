@@ -82,3 +82,10 @@ export interface ResultadoReinicio {
   pagos: number;
   jornadas: number;
 }
+
+/** Limpieza de pruebas conservando platos, categorías y admin (Elis 2026-12-20). */
+export interface ResultadoLimpieza {
+  antes: Record<string, number>;
+  despues: Record<string, number>;
+  conservados: string[];
+}

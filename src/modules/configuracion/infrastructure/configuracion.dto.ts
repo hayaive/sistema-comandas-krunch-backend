@@ -92,3 +92,9 @@ export class ReiniciarDto {
   @IsIn(['REINICIAR'])
   confirmar: string;
 }
+
+/** Confirmación escrita de la limpieza conservando platos/categorías/admin. */
+export class LimpiarDto {
+  @IsIn(['LIMPIAR'])
+  confirmar: string;
+}

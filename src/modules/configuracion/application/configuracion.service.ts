@@ -5,6 +5,7 @@ import { ForbiddenError } from '../../../shared/domain/errors';
 import {
   type Cartelera,
   type ConfigNegocio,
+  type ResultadoLimpieza,
   type ResultadoReinicio,
   validarSecciones,
   type VistaTv,
@@ -52,6 +53,30 @@ export class ConfiguracionService {
     return resultado;
   }
 
+  inventario() {
+    return this.repo.inventario();
+  }
+  respaldo() {
+    return this.repo.respaldo();
+  }
+  async limpiarPruebas(usuarioId: string): Promise<ResultadoLimpieza> {
+    const habilitado =
+      this.config?.get('ALLOW_DATA_RESET', { infer: true }) === 'true';
+    if (!habilitado) {
+      this.logger.warn(
+        `Limpieza RECHAZADA (ALLOW_DATA_RESET no true); usuario=${usuarioId}`,
+      );
+      throw new ForbiddenError(
+        'La limpieza está deshabilitada en este servidor (ALLOW_DATA_RESET).',
+      );
+    }
+    this.logger.warn(`Limpieza EJECUTÁNDOSE usuario=${usuarioId}`);
+    const r = await this.repo.limpiarPruebas(usuarioId);
+    this.logger.warn(
+      `Limpieza COMPLETADA usuario=${usuarioId}: ${JSON.stringify(r)}`,
+    );
+    return r;
+  }
   negocio(): Promise<ConfigNegocio> {
     return this.repo.negocio();
   }
