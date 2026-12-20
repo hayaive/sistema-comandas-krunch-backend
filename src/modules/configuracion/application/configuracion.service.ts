@@ -25,17 +25,19 @@ export class ConfiguracionService {
 
   /**
    * Borra platos, ventas y cierres de prueba; deja categorías y el resto.
-   * GUARDA DURA (auditoría 2026-12-20): deshabilitado por defecto en todo
-   * entorno, producción incluida; solo corre si el servidor trae
-   * ALLOW_DATA_RESET=true puesto a propósito. Cada intento y cada
-   * ejecución quedan en el log con el usuario que lo pidió (auditoría).
+   * REACTIVADO TEMPORALMENTE (2026-12-20, orden de Elis): el sistema aún
+   * está en pruebas y toca la limpieza completa sin tocar el VPS, así que
+   * la guarda queda activada por defecto (solo ALLOW_DATA_RESET=false la
+   * apaga). Siguen exigidos permiso `usuarios`, confirmación escrita y
+   * auditoría en log. TRAS LA LIMPIEZA se revierte con otro PR a la guarda
+   * dura de la auditoría (deshabilitado por defecto).
    */
   async reiniciarDatosPrueba(usuarioId: string): Promise<ResultadoReinicio> {
     const habilitado =
-      this.config?.get('ALLOW_DATA_RESET', { infer: true }) === 'true';
+      this.config?.get('ALLOW_DATA_RESET', { infer: true }) !== 'false';
     if (!habilitado) {
       this.logger.warn(
-        `Reinicio de datos RECHAZADO (ALLOW_DATA_RESET no está en true); usuario=${usuarioId}`,
+        `Reinicio de datos RECHAZADO (ALLOW_DATA_RESET=false); usuario=${usuarioId}`,
       );
       throw new ForbiddenError(
         'El reinicio de datos está deshabilitado en este servidor (ALLOW_DATA_RESET). ' +
@@ -62,10 +64,10 @@ export class ConfiguracionService {
   }
   async limpiarPruebas(usuarioId: string): Promise<ResultadoLimpieza> {
     const habilitado =
-      this.config?.get('ALLOW_DATA_RESET', { infer: true }) === 'true';
+      this.config?.get('ALLOW_DATA_RESET', { infer: true }) !== 'false';
     if (!habilitado) {
       this.logger.warn(
-        `Limpieza de pruebas RECHAZADA (ALLOW_DATA_RESET no está en true); usuario=${usuarioId}`,
+        `Limpieza de pruebas RECHAZADA (ALLOW_DATA_RESET=false); usuario=${usuarioId}`,
       );
       throw new ForbiddenError(
         'La limpieza de pruebas está deshabilitada en este servidor (ALLOW_DATA_RESET).',
