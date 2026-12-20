@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.13.2] - 2026-12-20
+### Cambiado (temporal)
+- **Reinicio/limpieza reactivados por defecto** para la limpieza completa de pruebas sin tocar el VPS (orden de Elis): la guarda `ALLOW_DATA_RESET` pasa a activada salvo `false` explícito. Siguen exigidos permiso `usuarios`, confirmación escrita (`REINICIAR`/`LIMPIAR`) y auditoría en log. **Tras la limpieza se revierte con otro PR** a la guarda dura de la auditoría (deshabilitado por defecto).
+
 ## [1.13.1] - 2026-12-20
 ### Añadido
 - **Limpieza de pruebas**: `GET /sistema/inventario`, `GET /sistema/respaldo` (sin hashes) y `POST /sistema/limpiar-pruebas` (confirmación `LIMPIAR`, permiso `usuarios`, guarda `ALLOW_DATA_RESET=true`). Borra pedidos, pagos, jornadas/cierres, sesiones, historial de tasas salvo la vigente y usuarios no admin en una transacción; conserva platos con fotos, categorías, admin, métodos de pago y cartelera, y deja jornada n.º 1 abierta.

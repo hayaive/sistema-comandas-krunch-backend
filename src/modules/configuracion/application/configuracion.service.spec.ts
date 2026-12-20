@@ -69,12 +69,15 @@ describe('vista TV pública', () => {
 });
 
 describe('reinicio de datos: guarda de entorno', () => {
-  it('deshabilitado por defecto (sin ALLOW_DATA_RESET=true) → 403 y no borra', async () => {
+  it('reactivado temporalmente por defecto (sin variable) → ejecuta', async () => {
     const { service, repo } = setup(cartelera);
-    await expect(service.reiniciarDatosPrueba('u1')).rejects.toBeInstanceOf(
-      ForbiddenError,
-    );
-    expect(repo.reiniciarDatosPrueba).not.toHaveBeenCalled();
+    await expect(service.reiniciarDatosPrueba('u1')).resolves.toEqual({
+      pagos: 1,
+      pedidos: 2,
+      jornadas: 1,
+      platos: 3,
+    });
+    expect(repo.reiniciarDatosPrueba).toHaveBeenCalledTimes(1);
   });
 
   it('con ALLOW_DATA_RESET=false explícito → 403', async () => {
@@ -108,8 +111,19 @@ describe('reinicio de datos: guarda de entorno', () => {
 });
 
 describe('limpieza de pruebas: guarda de entorno', () => {
-  it('deshabilitada por defecto → 403 y no borra', async () => {
+  it('reactivada temporalmente por defecto → ejecuta', async () => {
     const { service, repo } = setup(cartelera);
+    await expect(service.limpiarPruebas('u1')).resolves.toMatchObject({
+      conservados: { platos: 5, categorias: 2, admin: 'admin' },
+    });
+    expect(repo.limpiarPruebas).toHaveBeenCalledTimes(1);
+  });
+  it('con ALLOW_DATA_RESET=false explícito → 403 y no borra', async () => {
+    const { repo } = setup(cartelera);
+    const service = new ConfiguracionService(
+      repo as unknown as ConfiguracionRepository,
+      { get: jest.fn().mockReturnValue('false') } as never,
+    );
     await expect(service.limpiarPruebas('u1')).rejects.toBeInstanceOf(
       ForbiddenError,
     );
