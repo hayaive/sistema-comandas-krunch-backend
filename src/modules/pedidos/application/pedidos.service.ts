@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   ConflictError,
@@ -15,6 +16,41 @@ import {
 } from '../domain/pedido';
 import { type FiltroPedidos, PedidosRepository } from './pedidos.repository';
 
+/**
+ * Huella del payload de creación para la idempotencia: misma clave con
+ * otra huella es otra venta (409), no un reintento. Ítems ordenados para
+ * que reordenar el carrito no cambie la huella.
+ */
+export function huellaPedido(
+  lineas: LineaPedido[],
+  referencia: string,
+  notaGeneral: string,
+): string {
+  const items = lineas
+    .map((l) => ({
+      platoId: l.platoId,
+      cantidad: l.cantidad,
+      nota: l.nota.trim(),
+    }))
+    .sort((a, b) =>
+      `${a.platoId}|${a.nota}|${a.cantidad}`.localeCompare(
+        `${b.platoId}|${b.nota}|${b.cantidad}`,
+      ),
+    );
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        referencia: referencia.trim(),
+        notaGeneral: notaGeneral.trim(),
+        items,
+      }),
+    )
+    .digest('hex');
+}
+
+const esCaja = (permisos: string[]): boolean =>
+  permisos.some((x) => ['cobrar', 'cierre', 'usuarios'].includes(x));
+
 @Injectable()
 export class PedidosService {
   constructor(private readonly repo: PedidosRepository) {}
@@ -27,14 +63,26 @@ export class PedidosService {
     usuarioId: string,
     claveIdempotencia?: string,
   ): Promise<PedidoVista> {
-    /* Reintento con la misma clave: el pedido original, sin revalidar el
-       menú (pudo cambiar entre el envío y el reintento). */
+    /* Reintento con la misma clave Y la misma huella: el pedido original,
+       sin revalidar el menú. Misma clave con otro payload es otra venta
+       que se descartaría en silencio: 409 (auditoría 2026-12-24). Las
+       filas legadas sin huella se aceptan como reintento. */
+    const huella = claveIdempotencia
+      ? huellaPedido(lineas, referencia, notaGeneral)
+      : undefined;
     if (claveIdempotencia) {
       const previo = await this.repo.porClaveIdempotencia(
         usuarioId,
         claveIdempotencia,
       );
-      if (previo) return this.obtener(previo);
+      if (previo) {
+        if (previo.huella && previo.huella !== huella)
+          throw new ConflictError(
+            'La clave de idempotencia ya se usó para un pedido distinto',
+            { pedidoId: previo.id },
+          );
+        return this.obtener(previo.id);
+      }
     }
     const platos = await this.repo.platosPorIds([
       ...new Set(lineas.map((l) => l.platoId)),
@@ -42,7 +90,12 @@ export class PedidosService {
     const tasa = await this.repo.tasaVigente();
     const pedido = armarPedido(lineas, platos, referencia, notaGeneral, tasa);
     /* Con clave de idempotencia, un reintento devuelve el pedido original. */
-    const id = await this.repo.crear(pedido, usuarioId, claveIdempotencia);
+    const id = await this.repo.crear(
+      pedido,
+      usuarioId,
+      claveIdempotencia,
+      huella,
+    );
     if (!id) throw new ConflictError('No hay una jornada abierta');
     return this.obtener(id);
   }
@@ -55,9 +108,9 @@ export class PedidosService {
     notaGeneral: string,
     usuarioId: string,
   ): Promise<PedidoVista> {
-    const ids = [
-      ...new Set(lineas.filter((l) => !l.itemId).map((l) => l.platoId)),
-    ];
+    /* Todos los platos de las líneas, también los de items existentes:
+       subir la cantidad exige que el plato siga vivo y disponible. */
+    const ids = [...new Set(lineas.map((l) => l.platoId))];
     const platos = ids.length ? await this.repo.platosPorIds(ids) : [];
     const tasa = await this.repo.tasaVigente();
     const permisos = await this.repo.permisosDe(usuarioId);
@@ -65,14 +118,16 @@ export class PedidosService {
       id,
       usuarioId,
       (estado, items, tasaOriginal, tomadoPorId) => {
-        /* Propiedad: el mesero edita SUS pedidos; editar el de otro exige
-           caja o un permiso fuerte (cobrar/cierre/usuarios). */
-        if (
-          tomadoPorId !== usuarioId &&
-          !permisos.some((x) => ['cobrar', 'cierre', 'usuarios'].includes(x))
-        )
+        /* Editar exige ser el autor CON permiso «pedidos», o caja
+           (cobrar/cierre/usuarios). Cocina sin pedidos no edita, ni
+           siquiera lo suyo si le quitaron el permiso. */
+        const autorConPedidos =
+          tomadoPorId === usuarioId && permisos.includes('pedidos');
+        if (!autorConPedidos && !esCaja(permisos))
           throw new ForbiddenError(
-            'Este pedido lo tomó otra persona: solo su autor o caja pueden editarlo',
+            tomadoPorId === usuarioId
+              ? 'Editar pedidos exige el permiso «pedidos» (o caja)'
+              : 'Este pedido lo tomó otra persona: solo su autor o caja pueden editarlo',
           );
         return editarPedido(
           estado,
@@ -130,6 +185,21 @@ export class PedidosService {
     const permitirPagado = permisos.some(
       (x) => x === 'cierre' || x === 'usuarios',
     );
+    /* «cifras» no anula (ni pagado ni sin pagar): anular exige ser el
+       autor con «pedidos» o caja; un pagado, además cierre/usuarios.
+       La guarda atómica del UPDATE sigue mandando si el estado cambia
+       entre esta lectura y la anulación. */
+    const actual = await this.obtener(id);
+    if (actual.estado === 'pagado' && !permitirPagado)
+      throw new ForbiddenError(
+        'Anular un pedido pagado exige el permiso de cierre o de usuarios',
+      );
+    const autorConPedidos =
+      actual.tomadoPor.id === usuarioId && permisos.includes('pedidos');
+    if (!autorConPedidos && !esCaja(permisos))
+      throw new ForbiddenError(
+        'Anular pedidos exige ser su autor con el permiso «pedidos», o caja',
+      );
     if (!(await this.repo.anular(id, usuarioId, texto, permitirPagado))) {
       const estado = await this.repo.estadoDe(id);
       if (estado === 'pagado' && !permitirPagado)

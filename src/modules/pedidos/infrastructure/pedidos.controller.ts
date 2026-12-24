@@ -70,7 +70,9 @@ export class PedidosController {
     return this.pedidos.obtener(id);
   }
 
-  @RequirePermissions('pedidos', 'cocina', 'cobrar')
+  /* El servicio exige autor con «pedidos» o caja; cocina entra solo
+     si además cumple eso (sin «pedidos» no edita). */
+  @RequirePermissions('pedidos', 'cocina', 'cobrar', 'cierre', 'usuarios')
   @Patch(':id')
   editar(
     @Param('id', ParseUUIDPipe) id: string,
@@ -87,11 +89,11 @@ export class PedidosController {
   }
 
   /**
-   * Caja (cocina/cobrar) anula pedidos sin pagar; cifras también, por
-   * compatibilidad. Anular uno PAGADO exige además «cierre» o «usuarios»
+   * Anula el autor con «pedidos» o caja (cobrar/cierre/usuarios);
+   * «cifras» no anula. Anular uno PAGADO exige «cierre» o «usuarios»
    * (lo verifica el servicio según el estado real del pedido).
    */
-  @RequirePermissions('cifras', 'cocina', 'cobrar', 'cierre', 'usuarios')
+  @RequirePermissions('pedidos', 'cocina', 'cobrar', 'cierre', 'usuarios')
   @HttpCode(200)
   @Post(':id/anular')
   anular(

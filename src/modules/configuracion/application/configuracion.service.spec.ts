@@ -22,7 +22,7 @@ const cartelera: Cartelera = {
       mostrarPrecios: false,
       incluirPedidosListos: true,
       segundosPorPantalla: 9,
-      seccionIds: [],
+      seccionIds: null,
     },
     {
       id: 'tv2',
@@ -35,7 +35,10 @@ const cartelera: Cartelera = {
       seccionIds: ['sec-bebidas'],
     },
   ],
-  secciones: [],
+  secciones: [
+    { id: 'sec-comidas', titulo: 'Comidas', platoIds: [] },
+    { id: 'sec-bebidas', titulo: 'Bebidas', platoIds: [] },
+  ],
 };
 
 function setup(c: Cartelera) {
@@ -115,7 +118,7 @@ describe('vista TV pública', () => {
     expect(repo.pedidosVivos).not.toHaveBeenCalled();
   });
 
-  it('seccionIds vacío = todas; con selección solo esas (tv2 bebidas)', async () => {
+  it('seccionIds null = todas; con selección solo esas (tv2 bebidas)', async () => {
     const { service } = setup(cartelera);
     const tv1 = await service.vistaTv('tv1');
     const tv2 = await service.vistaTv('tv2');
@@ -127,7 +130,7 @@ describe('vista TV pública', () => {
     expect(tv2.secciones.map((x) => x.id)).toEqual(['sec-bebidas']);
   });
 
-  it('selección huérfana (ids que ya no existen) → todas, no pantalla en blanco', async () => {
+  it('seccionIds [] = ninguna explícita; selección huérfana no invierte a todas', async () => {
     const c = {
       ...cartelera,
       perfiles: cartelera.perfiles.map((p) =>
@@ -137,7 +140,7 @@ describe('vista TV pública', () => {
     const { service } = setup(c);
     const tv2 = await service.vistaTv('tv2');
     if (!tv2.activa) throw new Error('debe estar activa');
-    expect(tv2.secciones).toHaveLength(2);
+    expect(tv2.secciones).toHaveLength(0);
   });
 
   it('perfil desconocido → 400', async () => {
@@ -160,15 +163,12 @@ describe('vista TV pública', () => {
 });
 
 describe('reinicio de datos: guarda de entorno', () => {
-  it('reactivado temporalmente por defecto (sin variable) → ejecuta', async () => {
+  it('guarda dura: por defecto (sin variable) → 403 y no borra', async () => {
     const { service, repo } = setup(cartelera);
-    await expect(service.reiniciarDatosPrueba('u1')).resolves.toEqual({
-      pagos: 1,
-      pedidos: 2,
-      jornadas: 1,
-      platos: 3,
-    });
-    expect(repo.reiniciarDatosPrueba).toHaveBeenCalledTimes(1);
+    await expect(service.reiniciarDatosPrueba('u1')).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(repo.reiniciarDatosPrueba).not.toHaveBeenCalled();
   });
 
   it('con ALLOW_DATA_RESET=false explícito → 403', async () => {
@@ -202,12 +202,12 @@ describe('reinicio de datos: guarda de entorno', () => {
 });
 
 describe('limpieza de pruebas: guarda de entorno', () => {
-  it('reactivada temporalmente por defecto → ejecuta', async () => {
+  it('guarda dura: por defecto → 403 y no borra', async () => {
     const { service, repo } = setup(cartelera);
-    await expect(service.limpiarPruebas('u1')).resolves.toMatchObject({
-      conservados: { platos: 5, categorias: 2, admin: 'admin' },
-    });
-    expect(repo.limpiarPruebas).toHaveBeenCalledTimes(1);
+    await expect(service.limpiarPruebas('u1')).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    expect(repo.limpiarPruebas).not.toHaveBeenCalled();
   });
   it('con ALLOW_DATA_RESET=false explícito → 403 y no borra', async () => {
     const { repo } = setup(cartelera);
@@ -242,7 +242,7 @@ describe('guardar cartelera: perfiles y raíz de compatibilidad', () => {
       mostrarPrecios: true,
       incluirPedidosListos: false,
       segundosPorPantalla: 5,
-      secciones: [],
+      secciones: cartelera.secciones,
     });
     const guardada = (
       repo.guardarCartelera.mock.calls as unknown[][]
@@ -275,7 +275,7 @@ describe('guardar cartelera: perfiles y raíz de compatibilidad', () => {
           segundosPorPantalla: 7,
         },
       ],
-      secciones: [],
+      secciones: cartelera.secciones,
     });
     const guardada = (
       repo.guardarCartelera.mock.calls as unknown[][]
@@ -300,7 +300,7 @@ describe('guardar cartelera: perfiles y raíz de compatibilidad', () => {
         { ...cartelera.perfiles[0], plantilla: 'menu', titulo: 'PERFIL' },
         cartelera.perfiles[1],
       ],
-      secciones: [],
+      secciones: cartelera.secciones,
     });
     const guardada = (
       repo.guardarCartelera.mock.calls as unknown[][]
@@ -374,5 +374,41 @@ describe('guardar cartelera: perfiles y raíz de compatibilidad', () => {
         secciones: [],
       }),
     ).rejects.toBeInstanceOf(InvalidInputError);
+  });
+
+  it('desmarcar la última sección guarda [] (ninguna), no vuelve a todas', async () => {
+    const { service, repo } = setup(cartelera);
+    await service.guardarCartelera({
+      tvActiva: true,
+      perfiles: [{ ...cartelera.perfiles[1], seccionIds: [] }],
+      secciones: cartelera.secciones,
+    });
+    const guardada = (
+      repo.guardarCartelera.mock.calls as unknown[][]
+    )[0][0] as Cartelera;
+    expect(guardada.perfiles[1].seccionIds).toEqual([]);
+    const vista = await service.vistaTv('tv2');
+    if (!vista.activa) throw new Error('debe estar activa');
+    /* La vista lee del repo mock (selección bebidas); el guardado es []. */
+    expect(guardada.perfiles[0].seccionIds).toBeNull();
+  });
+
+  it('guardado sin ids de sección hereda ids por título y conserva selección', async () => {
+    const { service, repo } = setup(cartelera);
+    await service.guardarCartelera({
+      tvActiva: true,
+      secciones: [
+        { titulo: 'Bebidas', platoIds: [] },
+        { titulo: 'Comidas', platoIds: [] },
+      ],
+    });
+    const guardada = (
+      repo.guardarCartelera.mock.calls as unknown[][]
+    )[0][0] as Cartelera;
+    expect(guardada.secciones.map((s) => s.id)).toEqual([
+      'sec-bebidas',
+      'sec-comidas',
+    ]);
+    expect(guardada.perfiles[1].seccionIds).toEqual(['sec-bebidas']);
   });
 });

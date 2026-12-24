@@ -49,7 +49,7 @@ export class Env {
    * PR a deshabilitado por defecto (guarda dura de la auditoría).
    */
   @IsIn(['true', 'false'])
-  ALLOW_DATA_RESET: string = 'true';
+  ALLOW_DATA_RESET: string = 'false';
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {

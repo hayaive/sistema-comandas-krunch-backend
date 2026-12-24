@@ -91,10 +91,29 @@ describe('CatalogoService · stock opcional', () => {
     expect(repo.crearPlato).not.toHaveBeenCalled();
     await service.crearPlato({ ...plato, stockCantidad: 0 });
     await service.crearPlato({ ...plato, stockCantidad: null });
+    /* PATCH sin flag no toca el stock (valor viejo de la ficha): se ignora. */
+    await service.actualizarPlato('p1', { nombre: 'X', stockCantidad: 99 });
+    expect(repo.actualizarPlato).toHaveBeenLastCalledWith(
+      'p1',
+      { nombre: 'X', stockCantidad: undefined },
+      undefined,
+    );
+    /* Con actualizarStock explícito sí se valida y se aplica. */
     await expect(
-      service.actualizarPlato('p1', { stockCantidad: -2 }),
+      service.actualizarPlato('p1', { stockCantidad: -2 }, false, 'u1', true),
     ).rejects.toBeInstanceOf(InvalidInputError);
-    await service.actualizarPlato('p1', { stockCantidad: null });
+    await service.actualizarPlato(
+      'p1',
+      { stockCantidad: null },
+      false,
+      'u1',
+      true,
+    );
+    expect(repo.actualizarPlato).toHaveBeenLastCalledWith(
+      'p1',
+      { stockCantidad: null },
+      'u1',
+    );
   });
 
   it('ajuste: delta 0 o motivo vacío se rechaza; válido devuelve plato + movimiento', async () => {

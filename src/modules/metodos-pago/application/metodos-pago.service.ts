@@ -51,6 +51,19 @@ export class MetodosPagoService {
     id: string,
     cambios: CambiosMetodoPago,
   ): Promise<MetodoPago> {
+    /* Renombrar reescribiría el histórico (los cobros muestran el nombre
+       actual del método): con cobros registrados no se renombra. */
+    if (cambios.nombre !== undefined) {
+      const actual = await this.repo.obtener(id);
+      if (!actual) throw new NotFoundError('Método de pago no encontrado');
+      if (
+        cambios.nombre.trim() !== actual.nombre &&
+        (await this.repo.contarPagos(id)) > 0
+      )
+        throw new ConflictError(
+          'Ese método ya tiene cobros registrados: no se puede renombrar porque reescribiría el histórico; crea uno nuevo y desactiva este',
+        );
+    }
     const metodo = await this.repo.actualizar(id, cambios);
     if (!metodo) throw new NotFoundError('Método de pago no encontrado');
     return metodo;
