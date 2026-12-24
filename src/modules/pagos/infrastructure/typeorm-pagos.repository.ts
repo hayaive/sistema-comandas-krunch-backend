@@ -138,6 +138,8 @@ export class TypeormPagosRepository extends PagosRepository {
     return Paginated.of(items, total?.n ?? 0, page);
   }
 
+  /** Solo ventas cobradas: en cocina o por cobrar aún no es venta;
+   * el rango va por fecha de cobro, no de creación (Elis 2026-12-24). */
   async historialVentas(
     desde: string,
     hasta: string,
@@ -171,15 +173,15 @@ export class TypeormPagosRepository extends PagosRepository {
          JOIN jornadas j ON j.id = p.jornada_id
          JOIN usuarios t ON t.id = p.tomado_por_id
          LEFT JOIN usuarios a ON a.id = p.anulado_por_id
-        WHERE p.creado_el >= $1::timestamptz AND p.creado_el < $2::timestamptz
-        ORDER BY p.creado_el DESC
+        WHERE p.estado = 'pagado' AND p.cobrado_el >= $1::timestamptz AND p.cobrado_el < $2::timestamptz
+        ORDER BY p.cobrado_el DESC
         LIMIT 1000`,
         [desde, hasta],
       ),
       one<{ n: number }>(
         this.db,
         `SELECT count(*)::int AS n FROM pedidos
-          WHERE creado_el >= $1::timestamptz AND creado_el < $2::timestamptz`,
+          WHERE estado = 'pagado' AND cobrado_el >= $1::timestamptz AND cobrado_el < $2::timestamptz`,
         [desde, hasta],
       ),
     ]);
