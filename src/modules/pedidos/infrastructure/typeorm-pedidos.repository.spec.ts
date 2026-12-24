@@ -137,6 +137,7 @@ describe('stock en pedidos (transacción)', () => {
       if (sql.includes('FROM pedidos WHERE id')) return [{ estado }];
       if (sql.includes('FROM pedido_items'))
         return [{ platoId: 'a', cantidad: 2 }];
+      if (sql.includes('FROM stock_movimientos')) return [{ neto: -2 }];
       if (sql.includes('UPDATE platos'))
         return [{ nombre: 'Pepito', stockCantidad: 5 }];
       return [];
@@ -192,5 +193,80 @@ describe('stock en pedidos (transacción)', () => {
     }));
     expect(ok).toBe(true);
     expect(movimientos(query)).toEqual([['a', -2, 8, 'edicion', 'p1', 'u1']]);
+  });
+});
+
+describe('stock en pedidos · auditoría 2026-12-24', () => {
+  function fakeDb(respuestas: (sql: string) => unknown[]) {
+    const query = jest.fn((sql: string) => Promise.resolve(respuestas(sql)));
+    const transaction = jest.fn(
+      (cb: (m: { query: typeof query }) => Promise<unknown>) => cb({ query }),
+    );
+    return {
+      query,
+      repo: new TypeormPedidosRepository({
+        query,
+        transaction,
+      } as unknown as DataSource),
+    };
+  }
+  const movimientos = (query: jest.Mock) =>
+    (query.mock.calls as [string, unknown[]][])
+      .filter(([sql]) => sql.includes('INSERT INTO stock_movimientos'))
+      .map(([, params]) => params);
+
+  it('anular un pedido vendido SIN control (control activado después) no inventa stock', async () => {
+    const { query, repo } = fakeDb((sql) => {
+      if (sql.includes('jornada_id')) return [{ jornadaId: 'j1' }];
+      if (sql.includes('FROM pedidos WHERE id')) return [{ estado: 'cocina' }];
+      if (sql.includes('FROM pedido_items'))
+        return [{ platoId: 'a', cantidad: 3 }];
+      if (sql.includes('FROM stock_movimientos')) return [{ neto: 0 }];
+      if (sql.includes('UPDATE platos'))
+        return [{ nombre: 'Pepito', stockCantidad: 13 }];
+      return [];
+    });
+    await expect(repo.anular('p1', 'u1', 'error', false)).resolves.toBe(true);
+    expect(movimientos(query)).toEqual([]);
+    expect(
+      (query.mock.calls as [string][]).some(([sql]) =>
+        sql.includes('UPDATE platos'),
+      ),
+    ).toBe(false);
+  });
+
+  it('la devolución se topa en lo descontado neto por ese pedido', async () => {
+    const { query, repo } = fakeDb((sql) => {
+      if (sql.includes('jornada_id')) return [{ jornadaId: 'j1' }];
+      if (sql.includes('FROM pedidos WHERE id')) return [{ estado: 'cocina' }];
+      if (sql.includes('FROM pedido_items'))
+        return [{ platoId: 'a', cantidad: 4 }];
+      /* Vendió 2 sin control y 2 con control: solo vuelven 2. */
+      if (sql.includes('FROM stock_movimientos')) return [{ neto: -2 }];
+      if (sql.includes('UPDATE platos'))
+        return [{ nombre: 'Pepito', stockCantidad: 7 }];
+      return [];
+    });
+    await expect(repo.anular('p1', 'u1', 'error', false)).resolves.toBe(true);
+    expect(movimientos(query)).toEqual([['a', 2, 7, 'anulacion', 'p1', 'u1']]);
+  });
+
+  it('anular/editar bloquean la jornada (FOR SHARE) antes que el pedido: sin interbloqueo con crear', async () => {
+    const { query, repo } = fakeDb((sql) => {
+      if (sql.includes('jornada_id')) return [{ jornadaId: 'j1' }];
+      if (sql.includes('FROM pedidos WHERE id'))
+        return [{ estado: 'anulado', tasaBcv: null, tomadoPorId: 'u1' }];
+      return [];
+    });
+    await repo.anular('p1', 'u1', 'error', false);
+    const sqls = (query.mock.calls as [string][]).map(([sql]) => sql);
+    const iJornada = sqls.findIndex((sql) =>
+      sql.includes('FROM jornadas WHERE id = $1 FOR SHARE'),
+    );
+    const iPedido = sqls.findIndex((sql) =>
+      sql.includes('FROM pedidos WHERE id = $1 FOR UPDATE'),
+    );
+    expect(iJornada).toBeGreaterThanOrEqual(0);
+    expect(iPedido).toBeGreaterThan(iJornada);
   });
 });

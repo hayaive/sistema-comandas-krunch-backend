@@ -29,6 +29,10 @@ import {
  * (el pedido no se crea/edita/anula a medias). Platos sin control
  * (stock_cantidad null) o ya borrados se saltan sin movimiento. El orden
  * por platoId evita interbloqueos entre pedidos con los mismos platos.
+ * Una DEVOLUCIÓN (delta > 0: anulación o edición a la baja) nunca supera
+ * lo que este mismo pedido descontó neto según sus movimientos: si el
+ * plato se vendió sin control (o antes de que existiera el stock) y el
+ * control se activó con el pedido vivo, anular/editar no inventa stock.
  */
 async function aplicarStock(
   m: EntityManager,
@@ -38,8 +42,18 @@ async function aplicarStock(
   deltas: Map<string, number>,
 ): Promise<void> {
   for (const platoId of [...deltas.keys()].sort()) {
-    const delta = deltas.get(platoId)!;
+    let delta = deltas.get(platoId)!;
     if (delta === 0) continue;
+    if (delta > 0) {
+      const neto = await one<{ neto: number }>(
+        m,
+        `SELECT coalesce(sum(delta), 0)::int AS neto
+           FROM stock_movimientos WHERE pedido_id = $1 AND plato_id = $2`,
+        [pedidoId, platoId],
+      );
+      delta = Math.min(delta, Math.max(0, -(neto?.neto ?? 0)));
+      if (delta === 0) continue;
+    }
     const actualizado = await one<{
       nombre: string;
       stockCantidad: number;
@@ -76,6 +90,32 @@ async function aplicarStock(
       [platoId, delta, actualizado.stockCantidad, motivo, pedidoId, usuarioId],
     );
   }
+}
+
+/**
+ * Orden de bloqueos único: jornada → pedido → platos. Crear toma la
+ * jornada (UPDATE del correlativo) antes que los platos; si editar/anular
+ * tomaran el pedido y los platos antes que la jornada, el trigger
+ * trg_pedido_jornada_abierta (FOR SHARE al actualizar el pedido) cerraba
+ * el ciclo con un crear simultáneo y Postgres abortaba uno (40P01 → 500).
+ * Tomar la jornada en FOR SHARE primero serializa sin interbloqueo (y el
+ * cierre, que la toma FOR UPDATE, espera a que la edición termine).
+ * Devuelve false si el pedido no existe.
+ */
+async function bloquearJornadaDelPedido(
+  m: EntityManager,
+  pedidoId: string,
+): Promise<boolean> {
+  const pedido = await one<{ jornadaId: string }>(
+    m,
+    'SELECT jornada_id AS "jornadaId" FROM pedidos WHERE id = $1',
+    [pedidoId],
+  );
+  if (!pedido) return false;
+  await m.query('SELECT id FROM jornadas WHERE id = $1 FOR SHARE', [
+    pedido.jornadaId,
+  ]);
+  return true;
 }
 
 /** Suma cantidades por plato (ignora items cuyo plato ya se borró). */
@@ -343,6 +383,7 @@ export class TypeormPedidosRepository extends PedidosRepository {
     permitirPagado: boolean,
   ): Promise<boolean> {
     return this.db.transaction(async (m) => {
+      if (!(await bloquearJornadaDelPedido(m, id))) return false;
       /* FOR UPDATE: dos anulaciones simultáneas se serializan y la segunda
          ve «anulado» — el stock se devuelve una sola vez. */
       const pedido = await one<{ estado: EstadoPedido }>(
@@ -389,6 +430,7 @@ export class TypeormPedidosRepository extends PedidosRepository {
     ) => PedidoEditado,
   ): Promise<boolean> {
     return this.db.transaction(async (m) => {
+      if (!(await bloquearJornadaDelPedido(m, id))) return false;
       const pedido = await one<{
         estado: EstadoPedido;
         tasaBcv: number | null;

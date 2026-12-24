@@ -236,7 +236,8 @@ function encabezado(
   };
 }
 
-export const ESTADOS_EDITABLES: readonly EstadoPedido[] = ['cocina', 'cobrar'];
+/* Solo En cocina (Elis 2026-12-24): ya en Por cobrar no se edita. */
+export const ESTADOS_EDITABLES: readonly EstadoPedido[] = ['cocina'];
 
 /** Línea del PATCH: con itemId edita un item existente; sin itemId, agrega uno. */
 export interface LineaEdicion extends LineaPedido {
@@ -280,7 +281,7 @@ export function editarPedido(
 ): PedidoEditado {
   if (!ESTADOS_EDITABLES.includes(estado)) {
     throw new ConflictError(
-      `No se puede editar: el pedido está en «${estado}» y se requiere «cocina» o «cobrar»`,
+      `No se puede editar: el pedido está en «${estado}» y solo se edita en «cocina»`,
       { estado },
     );
   }
