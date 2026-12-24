@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.14.2] - 2026-12-24
+### Añadido
+- **Plantillas TV «Plato héroe» y «Burbujas»**: `PLANTILLAS` acepta `heroe` y `burbujas` (elegidas por Elis junto a Grid naranja y Menú pizarra) en perfiles tv1/tv2 y raíz; `destacado`/`foto` siguen aceptadas por compatibilidad. Sin migración.
+
 ## [1.14.1] - 2026-12-24
 ### Corregido
 - **Editar pedido solo en «cocina»**: `ESTADOS_EDITABLES` pasa a `['cocina']`; editar un pedido en «cobrar» (Por cobrar), «pagado» o «anulado» responde 409 con el estado. Antes «cobrar» también era editable. Sin migración.
