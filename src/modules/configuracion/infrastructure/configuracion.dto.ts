@@ -47,6 +47,11 @@ export class ActualizarNegocioDto {
 }
 
 export class SeccionCarteleraDto {
+  /** Id estable de la sección (lo conserva entre guardados). */
+  @IsOptional()
+  @IsUUID('all')
+  id?: string;
+
   @Trim()
   @IsString()
   @IsNotEmpty()
@@ -89,6 +94,14 @@ export class PerfilTvDto {
   @Min(3)
   @Max(120)
   segundosPorPantalla: number;
+
+  /** Secciones que muestra esta pantalla; vacío/ausente = todas. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  seccionIds?: string[];
 }
 
 /**
