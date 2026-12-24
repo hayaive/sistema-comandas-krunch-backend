@@ -260,7 +260,17 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
         tx,
         `SELECT tasa, origen, creado_el AS "creadoEl" FROM tasa_historial ORDER BY creado_el DESC LIMIT 1`,
       );
+      /* OJO: el CASCADE también trunca stock_movimientos (FK a pedidos),
+         pero los platos se conservan con su stock_cantidad: sin resembrar,
+         el saldo quedaba sin historial que lo explique. Se deja un
+         movimiento por plato con control con el saldo conservado. */
       await tx.query('TRUNCATE pagos, pedidos, jornadas CASCADE');
+      await tx.query(
+        `INSERT INTO stock_movimientos (plato_id, delta, saldo_resultante, motivo)
+         SELECT id, stock_cantidad, stock_cantidad,
+                'limpieza de pruebas: saldo conservado'
+           FROM platos WHERE stock_cantidad IS NOT NULL`,
+      );
       await tx.query('DELETE FROM sesiones');
       await tx.query('TRUNCATE tasa_historial');
       if (tasa)

@@ -199,7 +199,7 @@ describe('editarPedido', () => {
 
   it('conserva nombre/precio copiados, agrega con el precio actual, quita lo omitido y recalcula', () => {
     const p = editarPedido(
-      'cobrar',
+      'cocina',
       actuales,
       [
         { itemId: 'i1', platoId: 'a', cantidad: 3, nota: ' sin salsa ' },
@@ -249,8 +249,8 @@ describe('editarPedido', () => {
     expect(p.tipo).toBe('mostrador');
   });
 
-  it('solo en «cocina» o «cobrar»: si no, 409 con el estado', () => {
-    for (const estado of ['pagado', 'anulado'] as const) {
+  it('solo en «cocina»: en «cobrar», «pagado» o «anulado» → 409 con el estado', () => {
+    for (const estado of ['cobrar', 'pagado', 'anulado'] as const) {
       expect(() =>
         editarPedido(
           estado,
@@ -342,7 +342,7 @@ describe('editarPedido', () => {
 describe('editarPedido · totalBs completo', () => {
   it('recalcula precioBs de items sin él con la tasa snapshot y totalBs suma todo', () => {
     const p = editarPedido(
-      'cobrar',
+      'cocina',
       [
         {
           id: 'i1',

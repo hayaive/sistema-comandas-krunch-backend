@@ -110,7 +110,11 @@ export class PagosService {
           return Math.round(bsAUsd(p.montoBs, tasa) * 100);
         return totalCent;
       });
-      if (montos.some((m) => m <= 0))
+      /* Total $0 (plato de cortesía): el cobro sin monto es una parte en
+         $0 y debe poder cerrarse; si no, el pedido queda en «cobrar» para
+         siempre y bloquea el cierre de jornada. Con total > 0 cada parte
+         sigue exigiendo monto positivo. */
+      if (montos.some((m) => m < 0 || (m === 0 && totalCent > 0)))
         throw new InvalidInputError(
           'Cada parte del pago mixto debe ser mayor que cero',
         );

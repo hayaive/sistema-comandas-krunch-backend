@@ -3,6 +3,11 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.14.1] - 2026-12-24
+### Corregido
+- **Editar pedido solo en «cocina»**: `ESTADOS_EDITABLES` pasa a `['cocina']`; editar un pedido en «cobrar» (Por cobrar), «pagado» o «anulado» responde 409 con el estado. Antes «cobrar» también era editable. Sin migración.
+- **Auditoría stock vs lógica (2026-12-24)**: (1) editar/anular bloquean la jornada en `FOR SHARE` antes que el pedido y los platos — mismo orden que crear (jornada → pedido → platos); antes un crear simultáneo con una edición/anulación del mismo plato podía interbloquearse (40P01 → 500), y ahora además 40P01/40001 responden 409 reintentable. (2) La devolución de stock al anular/editar se topa en lo que ese pedido descontó neto según sus movimientos: vender sin control y activar el control con el pedido vivo ya no inventa stock al anular. (3) La limpieza de pruebas resiembra un movimiento «limpieza de pruebas: saldo conservado» por plato con control (el `TRUNCATE … CASCADE` borraba el historial pero conservaba el saldo). (4) Un pedido de total $0 (cortesía) ya se puede cobrar sin monto; antes quedaba en «cobrar» y bloqueaba el cierre. (5) El header `Idempotency-Key` ya no se descarta en silencio si es corto (se acepta) ni si supera 128 caracteres (400). Sin migración.
+
 ## [1.14.0] - 2026-12-24
 ### Añadido
 - **Perfiles TV (dos pantallas)**: la cartelera guarda `perfiles` (`tv1`/`tv2`, cada uno con nombre, plantilla, título, mostrar precios, incluir pedidos listos y segundos por pantalla ≥ 3) en `configuracion.cartelera_perfiles` jsonb. `GET /tv?perfil=tv1|tv2` responde el perfil elegido + las secciones compartidas (sin parámetro, tv1; perfil desconocido → 400). `PUT /cartelera` acepta `perfiles` y/o los campos raíz de siempre: la raíz es el espejo de compatibilidad de tv1, lo no enviado conserva su valor y `segundosPorPantalla < 3` se rechaza. `GET /cartelera` devuelve raíz + `perfiles` + secciones.

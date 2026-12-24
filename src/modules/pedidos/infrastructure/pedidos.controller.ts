@@ -17,6 +17,7 @@ import {
   RequirePermissions,
   type SesionActual,
 } from '../../auth/infrastructure/decorators';
+import { InvalidInputError } from '../../../shared/domain/errors';
 import { PedidosService } from '../application/pedidos.service';
 import {
   AnularPedidoDto,
@@ -37,13 +38,20 @@ export class PedidosController {
     @CurrentUser() sesion: SesionActual,
     @Headers('idempotency-key') claveHeader?: string,
   ) {
-    const clave = (claveHeader ?? dto.claveIdempotencia)?.trim();
+    /* Header presente = el cliente espera idempotencia: nunca se descarta
+       en silencio (una clave corta se acepta; una larguísima es 400, no un
+       duplicado). Sin header manda la clave del cuerpo (DTO: 8–128). */
+    const header = claveHeader?.trim();
+    if (header && header.length > 128)
+      throw new InvalidInputError(
+        'El header Idempotency-Key supera los 128 caracteres',
+      );
     return this.pedidos.crear(
       dto.items,
       dto.referencia,
       dto.notaGeneral,
       sesion.usuarioId,
-      clave && clave.length >= 8 && clave.length <= 128 ? clave : undefined,
+      header || dto.claveIdempotencia?.trim() || undefined,
     );
   }
 

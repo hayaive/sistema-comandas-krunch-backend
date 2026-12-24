@@ -112,6 +112,9 @@ describe('toHttpError', () => {
       message: 'la jornada del pedido ya está cerrada',
     });
     expect(toHttpError(pg({ code: '22P02' })).status).toBe(400);
+    /* Interbloqueo/serialización: 409 reintentable, nunca 500. */
+    expect(toHttpError(pg({ code: '40P01' })).status).toBe(409);
+    expect(toHttpError(pg({ code: '40001' })).status).toBe(409);
   });
 
   it('cualquier otra cosa → 500 sin filtrar detalles', () => {

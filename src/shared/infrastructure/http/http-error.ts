@@ -124,6 +124,13 @@ function fromQueryFailed(pg: PgDriverError): HttpError | null {
             details: { constraint: pg.constraint },
           }
         : { status: 409, message: pg.message ?? 'Operación no permitida' };
+    case '40P01': // deadlock_detected
+    case '40001': // serialization_failure: reintentar la operación
+      return {
+        status: 409,
+        message: 'Otra operación simultánea chocó con esta: inténtalo de nuevo',
+        details: { constraint: pg.constraint },
+      };
     case '22P02':
     case '22003':
       return { status: 400, message: 'Valor con formato inválido' };

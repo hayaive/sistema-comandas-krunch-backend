@@ -47,7 +47,7 @@ export class PedidosService {
     return this.obtener(id);
   }
 
-  /** Editar líneas, referencia y nota de un pedido en «cocina» o «cobrar». */
+  /** Editar líneas, referencia y nota de un pedido solo en «cocina» (en «cobrar» ya no: 409). */
   async editar(
     id: string,
     lineas: LineaEdicion[],

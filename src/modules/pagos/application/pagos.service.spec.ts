@@ -297,3 +297,28 @@ describe('cobro', () => {
     ).rejects.toBeInstanceOf(InvalidInputError);
   });
 });
+
+describe('cobro · total $0 (cortesía)', () => {
+  it('un pedido de $0 se cobra sin monto y queda pagado con parte en $0', async () => {
+    const { service, tx } = setup(bs, { totalUsd: 0 });
+    await service.cobrar('p1', [{ metodoId: 'm-bs' }], 'u1');
+    expect(tx.insertarPago).toHaveBeenCalledWith(
+      expect.objectContaining({ montoUsd: 0, vueltoUsd: 0 }),
+    );
+  });
+
+  it('con total > 0 una parte en $0 sigue rechazada', async () => {
+    const { service, tx } = setup(bs, { totalUsd: 5 });
+    await expect(
+      service.cobrar(
+        'p1',
+        [
+          { metodoId: 'm-bs', montoUsd: 0 },
+          { metodoId: 'm-bs', montoUsd: 5 },
+        ],
+        'u1',
+      ),
+    ).rejects.toThrow(/mayor que cero/);
+    expect(tx.insertarPago).not.toHaveBeenCalled();
+  });
+});
