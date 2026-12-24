@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import {
   offsetOf,
   type PageRequest,
@@ -11,14 +11,84 @@ import {
   type FiltroPedidos,
   PedidosRepository,
 } from '../application/pedidos.repository';
-import type {
-  EstadoPedido,
-  ItemActual,
-  PedidoEditado,
-  PedidoNuevo,
-  PedidoVista,
-  PlatoVendible,
+import {
+  errorStockInsuficiente,
+  type EstadoPedido,
+  type ItemActual,
+  type PedidoEditado,
+  type PedidoNuevo,
+  type PedidoVista,
+  type PlatoVendible,
 } from '../domain/pedido';
+
+/**
+ * Aplica deltas de stock (platoId → delta con signo) dentro de la
+ * transacción del pedido y deja un movimiento por plato controlado.
+ * Atómico: el UPDATE con guarda bloquea la fila y nunca deja saldo
+ * negativo; si no alcanza, lanza 409 y la transacción completa se revierte
+ * (el pedido no se crea/edita/anula a medias). Platos sin control
+ * (stock_cantidad null) o ya borrados se saltan sin movimiento. El orden
+ * por platoId evita interbloqueos entre pedidos con los mismos platos.
+ */
+async function aplicarStock(
+  m: EntityManager,
+  pedidoId: string,
+  usuarioId: string,
+  motivo: 'venta' | 'anulacion' | 'edicion',
+  deltas: Map<string, number>,
+): Promise<void> {
+  for (const platoId of [...deltas.keys()].sort()) {
+    const delta = deltas.get(platoId)!;
+    if (delta === 0) continue;
+    const actualizado = await one<{
+      nombre: string;
+      stockCantidad: number;
+    }>(
+      m,
+      `UPDATE platos SET stock_cantidad = stock_cantidad + $2
+        WHERE id = $1 AND stock_cantidad IS NOT NULL
+          AND stock_cantidad + $2 >= 0
+       RETURNING nombre, stock_cantidad AS "stockCantidad"`,
+      [platoId, delta],
+    );
+    if (!actualizado) {
+      const actual = await one<{
+        nombre: string;
+        stockCantidad: number | null;
+      }>(
+        m,
+        'SELECT nombre, stock_cantidad AS "stockCantidad" FROM platos WHERE id = $1',
+        [platoId],
+      );
+      /* Sin control o plato borrado: nada que mover. */
+      if (!actual || actual.stockCantidad === null) continue;
+      throw errorStockInsuficiente(
+        platoId,
+        actual.nombre,
+        actual.stockCantidad,
+        -delta,
+      );
+    }
+    await m.query(
+      `INSERT INTO stock_movimientos
+         (plato_id, delta, saldo_resultante, motivo, pedido_id, usuario_id)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [platoId, delta, actualizado.stockCantidad, motivo, pedidoId, usuarioId],
+    );
+  }
+}
+
+/** Suma cantidades por plato (ignora items cuyo plato ya se borró). */
+function cantidadesPorPlato(
+  items: { platoId: string | null; cantidad: number }[],
+): Map<string, number> {
+  const porPlato = new Map<string, number>();
+  for (const i of items) {
+    if (!i.platoId) continue;
+    porPlato.set(i.platoId, (porPlato.get(i.platoId) ?? 0) + i.cantidad);
+  }
+  return porPlato;
+}
 
 // pedido_items no tiene columna de orden: los items salen por nombre.
 const SELECT_VISTA = `
@@ -78,7 +148,9 @@ export class TypeormPedidosRepository extends PedidosRepository {
   platosPorIds(ids: string[]): Promise<PlatoVendible[]> {
     return rows<PlatoVendible>(
       this.db,
-      `SELECT id, nombre, precio_usd AS "precioUsd", moneda, disponible FROM platos WHERE id = ANY($1::uuid[])`,
+      `SELECT id, nombre, precio_usd AS "precioUsd", moneda, disponible,
+              stock_cantidad AS "stockCantidad"
+         FROM platos WHERE id = ANY($1::uuid[])`,
       [ids],
     );
   }
@@ -182,6 +254,17 @@ export class TypeormPedidosRepository extends PedidosRepository {
           items.map((i) => i.nota),
         ],
       );
+      /* Descuento de stock en la misma transacción: si no alcanza, 409 y
+         no queda pedido ni correlativo consumido. Con clave de
+         idempotencia el reintento devuelve el previo sin volver a
+         descontar (ver crear()). */
+      const deltas = new Map(
+        [...cantidadesPorPlato(items)].map(([platoId, cantidad]) => [
+          platoId,
+          -cantidad,
+        ]),
+      );
+      await aplicarStock(m, creado!.id, tomadoPorId, 'venta', deltas);
       return creado!.id;
     });
   }
@@ -253,19 +336,46 @@ export class TypeormPedidosRepository extends PedidosRepository {
     return filas.map((f) => f.clave);
   }
 
-  async anular(
+  anular(
     id: string,
     usuarioId: string,
     motivo: string,
     permitirPagado: boolean,
   ): Promise<boolean> {
-    return !!(await one(
-      this.db,
-      `UPDATE pedidos SET estado = 'anulado', anulado_el = now(), anulado_por_id = $2, motivo_anulacion = $3
-        WHERE id = $1 AND estado <> 'anulado'
-          AND ($4::boolean OR estado <> 'pagado') RETURNING id`,
-      [id, usuarioId, motivo, permitirPagado],
-    ));
+    return this.db.transaction(async (m) => {
+      /* FOR UPDATE: dos anulaciones simultáneas se serializan y la segunda
+         ve «anulado» — el stock se devuelve una sola vez. */
+      const pedido = await one<{ estado: EstadoPedido }>(
+        m,
+        'SELECT estado FROM pedidos WHERE id = $1 FOR UPDATE',
+        [id],
+      );
+      if (
+        !pedido ||
+        pedido.estado === 'anulado' ||
+        (!permitirPagado && pedido.estado === 'pagado')
+      )
+        return false;
+      const items = await rows<{ platoId: string | null; cantidad: number }>(
+        m,
+        'SELECT plato_id AS "platoId", cantidad FROM pedido_items WHERE pedido_id = $1',
+        [id],
+      );
+      await aplicarStock(
+        m,
+        id,
+        usuarioId,
+        'anulacion',
+        cantidadesPorPlato(items),
+      );
+      await m.query(
+        `UPDATE pedidos SET estado = 'anulado', anulado_el = now(),
+                anulado_por_id = $2, motivo_anulacion = $3
+          WHERE id = $1`,
+        [id, usuarioId, motivo],
+      );
+      return true;
+    });
   }
 
   editar(
@@ -292,7 +402,7 @@ export class TypeormPedidosRepository extends PedidosRepository {
       const actuales = await rows<ItemActual>(
         m,
         `SELECT id, plato_id AS "platoId", nombre_plato AS "nombrePlato", moneda,
-                precio, precio_usd AS "precioUsd", precio_bs AS "precioBs"
+                precio, precio_usd AS "precioUsd", precio_bs AS "precioBs", cantidad
            FROM pedido_items WHERE pedido_id = $1`,
         [id],
       );
@@ -302,6 +412,19 @@ export class TypeormPedidosRepository extends PedidosRepository {
         pedido.tasaBcv,
         pedido.tomadoPorId,
       );
+      /* Stock por la diferencia neta por plato: subir la cantidad
+         descuenta, bajarla o quitar la línea devuelve, y un plato que
+         entra nuevo descuenta entero. Si no alcanza, 409 y la edición
+         completa se revierte. */
+      const antes = cantidadesPorPlato(actuales);
+      const despues = cantidadesPorPlato(p.items);
+      const deltas = new Map<string, number>();
+      for (const platoId of new Set([...antes.keys(), ...despues.keys()]))
+        deltas.set(
+          platoId,
+          (antes.get(platoId) ?? 0) - (despues.get(platoId) ?? 0),
+        );
+      await aplicarStock(m, id, usuarioId, 'edicion', deltas);
       const quedan = p.items.filter((i) => i.id);
       const nuevos = p.items.filter((i) => !i.id);
 

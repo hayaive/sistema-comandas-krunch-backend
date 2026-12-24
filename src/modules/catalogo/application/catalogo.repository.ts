@@ -3,6 +3,7 @@ import type {
   Categoria,
   FiltroPlatos,
   FotoPlato,
+  MovimientoStock,
   NuevaCategoria,
   NuevoPlato,
   Plato,
@@ -26,11 +27,34 @@ export abstract class CatalogoRepository {
     filtro: FiltroPlatos,
   ): Promise<Paginated<Plato>>;
   abstract obtenerPlato(id: string): Promise<Plato | null>;
-  abstract crearPlato(datos: NuevoPlato): Promise<Plato>;
+  /** Con stock inicial deja su movimiento «inicial» en la misma transacción. */
+  abstract crearPlato(datos: NuevoPlato, usuarioId?: string): Promise<Plato>;
+  /**
+   * Si cambia stockCantidad deja el movimiento «ajuste» con la diferencia
+   * (activar control, corregirlo o desactivarlo con null) en la misma
+   * transacción que bloquea la fila del plato.
+   */
   abstract actualizarPlato(
     id: string,
     cambios: Partial<NuevoPlato>,
+    usuarioId?: string,
   ): Promise<Plato | null>;
+  /**
+   * Ajuste manual atómico: suma `delta` sin dejar el stock negativo y
+   * registra el movimiento. null si el plato no existe; ConflictError si
+   * no tiene control de stock o el ajuste lo dejaría negativo.
+   */
+  abstract ajustarStock(
+    id: string,
+    delta: number,
+    motivo: string,
+    usuarioId: string,
+  ): Promise<{ plato: Plato; movimiento: MovimientoStock } | null>;
+  /** Últimos movimientos (más recientes primero); null si el plato no existe. */
+  abstract historialStock(
+    id: string,
+    limite: number,
+  ): Promise<MovimientoStock[] | null>;
   /** Los items vendidos conservan nombre y precio (plato_id queda en NULL). */
   abstract borrarPlato(id: string): Promise<boolean>;
 

@@ -64,8 +64,11 @@ insert into metodos_pago (clave, nombre, moneda, orden) values
 -- Configuración (fila única) y cartelera
 insert into configuracion (nombre_negocio, datos_ticket, ticket_ancho_mm, tv_activa,
                            cartelera_plantilla, cartelera_titulo, cartelera_mostrar_precios,
-                           cartelera_incluir_pedidos_listos, cartelera_segundos_por_pantalla)
-values ('Krunch', 'Puesto de comida', 80, true, 'grid', 'NUESTRO MENÚ', true, true, 9);
+                           cartelera_incluir_pedidos_listos, cartelera_segundos_por_pantalla,
+                           cartelera_perfiles)
+values ('Krunch', 'Puesto de comida', 80, true, 'grid', 'NUESTRO MENÚ', true, true, 9,
+        '[{"id":"tv1","nombre":"TV 1","plantilla":"grid","titulo":"NUESTRO MENÚ","mostrarPrecios":true,"incluirPedidosListos":true,"segundosPorPantalla":9},
+          {"id":"tv2","nombre":"TV 2","plantilla":"menu","titulo":"NUESTRO MENÚ","mostrarPrecios":true,"incluirPedidosListos":true,"segundosPorPantalla":9}]'::jsonb);
 
 with s as (
   insert into cartelera_secciones (titulo, orden) values ('Menú', 1) returning id

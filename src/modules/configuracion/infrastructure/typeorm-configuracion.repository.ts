@@ -3,13 +3,14 @@ import { DataSource, type Repository } from 'typeorm';
 import { definidos } from '../../../shared/domain/objects';
 import { one, rows } from '../../../shared/infrastructure/typeorm/sql';
 import { ConfiguracionRepository } from '../application/configuracion.repository';
-import type {
-  Cartelera,
-  ConfigNegocio,
-  PlatoTv,
-  InventarioSistema,
-  ResultadoLimpieza,
-  ResultadoReinicio,
+import {
+  type Cartelera,
+  type ConfigNegocio,
+  normalizarPerfiles,
+  type PlatoTv,
+  type InventarioSistema,
+  type ResultadoLimpieza,
+  type ResultadoReinicio,
 } from '../domain/configuracion';
 import { ConfiguracionEntity } from './configuracion.entity';
 
@@ -56,13 +57,18 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
           GROUP BY s.id ORDER BY s.orden, s.titulo`,
       ),
     ]);
-    return {
-      tvActiva: c.tvActiva,
+    const raiz = {
       plantilla: c.plantilla,
       titulo: c.titulo,
       mostrarPrecios: c.mostrarPrecios,
       incluirPedidosListos: c.incluirPedidosListos,
       segundosPorPantalla: c.segundosPorPantalla,
+    };
+    return {
+      tvActiva: c.tvActiva,
+      ...raiz,
+      /* tv1 espeja la raíz; tv2 sale del jsonb (o nace «menu» si falta). */
+      perfiles: normalizarPerfiles(c.perfiles, raiz),
       secciones,
     };
   }
@@ -71,11 +77,13 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
     return this.db.transaction(async (m) => {
       await m.update(ConfiguracionEntity, FILA, {
         tvActiva: c.tvActiva,
+        /* Raíz = espejo de tv1 para clientes anteriores a los perfiles. */
         plantilla: c.plantilla,
         titulo: c.titulo,
         mostrarPrecios: c.mostrarPrecios,
         incluirPedidosListos: c.incluirPedidosListos,
         segundosPorPantalla: c.segundosPorPantalla,
+        perfiles: c.perfiles,
       });
       await m.query('DELETE FROM cartelera_secciones'); // CASCADE borra sus platos
       for (const [i, s] of c.secciones.entries()) {
@@ -105,7 +113,11 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
       this.db,
       `SELECT s.id, s.titulo,
               coalesce(json_agg(json_build_object('id', p.id, 'nombre', p.nombre, 'precio', p.precio_usd, 'moneda', p.moneda, 'precioUsd', p.precio_usd,
-                                                  'fotoUrl', p.foto_url, 'disponible', p.disponible)
+                                                  'fotoUrl', p.foto_url,
+                                                  /* Stock 0 = agotado en la TV aunque el interruptor manual esté encendido. */
+                                                  'disponible', p.disponible AND (p.stock_cantidad IS NULL OR p.stock_cantidad > 0),
+                                                  'stockCantidad', p.stock_cantidad,
+                                                  'agotadoPorStock', p.stock_cantidad IS NOT NULL AND p.stock_cantidad = 0)
                                 ORDER BY sp.orden) FILTER (WHERE p.id IS NOT NULL), '[]') AS platos
          FROM cartelera_secciones s
          LEFT JOIN cartelera_seccion_platos sp ON sp.seccion_id = s.id
@@ -173,7 +185,8 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
       (SELECT count(*)::int FROM usuarios) AS usuarios,
       (SELECT count(*)::int FROM sesiones) AS sesiones,
       (SELECT count(*)::int FROM metodos_pago) AS "metodosPago",
-      (SELECT count(*)::int FROM tasa_historial) AS tasas`,
+      (SELECT count(*)::int FROM tasa_historial) AS tasas,
+      (SELECT count(*)::int FROM stock_movimientos) AS "stockMovimientos"`,
     );
     return fila!;
   }
@@ -191,6 +204,7 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
       'configuracion',
       'cartelera_secciones',
       'cartelera_seccion_platos',
+      'stock_movimientos',
     ];
     const datos: Record<string, unknown> = {
       generadoEl: new Date().toISOString(),

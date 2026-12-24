@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -15,13 +16,16 @@ import type { Response } from 'express';
 import { ApiTags } from '@nestjs/swagger';
 import { PageQueryDto } from '../../../shared/infrastructure/http/page-query.dto';
 import {
+  CurrentUser,
   Public,
   RequirePermissions,
+  type SesionActual,
 } from '../../auth/infrastructure/decorators';
 import { CatalogoService } from '../application/catalogo.service';
 import {
   ActualizarCategoriaDto,
   ActualizarPlatoDto,
+  AjusteStockDto,
   CrearCategoriaDto,
   CrearPlatoDto,
   ListarPlatosDto,
@@ -82,9 +86,13 @@ export class PlatosController {
 
   @RequirePermissions('platos')
   @Post()
-  crear(@Body() dto: CrearPlatoDto) {
+  crear(@Body() dto: CrearPlatoDto, @CurrentUser() sesion: SesionActual) {
     const { permitirPrecioCero, ...datos } = dto;
-    return this.catalogo.crearPlato(datos, permitirPrecioCero);
+    return this.catalogo.crearPlato(
+      datos,
+      permitirPrecioCero,
+      sesion.usuarioId,
+    );
   }
 
   @RequirePermissions('platos')
@@ -92,9 +100,39 @@ export class PlatosController {
   actualizar(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ActualizarPlatoDto,
+    @CurrentUser() sesion: SesionActual,
   ) {
     const { permitirPrecioCero, ...cambios } = dto;
-    return this.catalogo.actualizarPlato(id, cambios, permitirPrecioCero);
+    return this.catalogo.actualizarPlato(
+      id,
+      cambios,
+      permitirPrecioCero,
+      sesion.usuarioId,
+    );
+  }
+
+  /** Ajuste manual de stock con motivo; devuelve el plato y el movimiento. */
+  @RequirePermissions('platos')
+  @HttpCode(200)
+  @Post(':id/stock/ajuste')
+  ajustarStock(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AjusteStockDto,
+    @CurrentUser() sesion: SesionActual,
+  ) {
+    return this.catalogo.ajustarStock(
+      id,
+      dto.delta,
+      dto.motivo,
+      sesion.usuarioId,
+    );
+  }
+
+  /** Últimos 50 movimientos de stock del plato. */
+  @RequirePermissions('platos')
+  @Get(':id/stock/historial')
+  historialStock(@Param('id', ParseUUIDPipe) id: string) {
+    return this.catalogo.historialStock(id);
   }
 
   @RequirePermissions('platos')

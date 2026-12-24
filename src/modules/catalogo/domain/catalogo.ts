@@ -18,15 +18,42 @@ export interface Plato {
   /** Alias de compatibilidad = precio (monto en su moneda). */
   precioUsd: number;
   fotoUrl: string;
+  /** Interruptor manual; el stock 0 agota aparte (ver agotadoPorStock). */
   disponible: boolean;
   /** Interruptor «Mostrar en TV». */
   enTv: boolean;
   orden: number;
+  /**
+   * Stock opcional: null = sin control (se vende siempre); un entero >= 0
+   * activa el control y cada venta descuenta (0 = agotado).
+   */
+  stockCantidad: number | null;
+  /** true solo con control activo y stock en 0. */
+  agotadoPorStock: boolean;
   creadoEl: Date;
 }
 
 export type NuevaCategoria = Omit<Categoria, 'id'>;
-export type NuevoPlato = Omit<Plato, 'id' | 'creadoEl' | 'precio'>;
+export type NuevoPlato = Omit<
+  Plato,
+  'id' | 'creadoEl' | 'precio' | 'agotadoPorStock'
+>;
+
+/** Una línea del historial de stock de un plato (tabla stock_movimientos). */
+export interface MovimientoStock {
+  id: string;
+  platoId: string;
+  /** + entra, − sale (venta negativa, anulación positiva…). */
+  delta: number;
+  /** Stock que quedó tras el movimiento. */
+  saldoResultante: number;
+  /** «venta», «anulacion», «edicion», «inicial» o el texto del ajuste manual. */
+  motivo: string;
+  pedidoId: string | null;
+  usuarioId: string | null;
+  usuarioNombre: string | null;
+  creadoEl: Date;
+}
 
 export interface FiltroPlatos {
   categoriaId?: string;

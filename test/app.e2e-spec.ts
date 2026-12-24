@@ -30,6 +30,53 @@ interface Pedido {
   estado: string;
   totalUsd: number;
   pago: { tasaBcv: number; montoBs: number | null } | null;
+  items: { id: string; platoId: string | null; cantidad: number }[];
+}
+interface PerfilTv {
+  id: string;
+  nombre: string;
+  plantilla: string;
+  titulo: string;
+  mostrarPrecios: boolean;
+  incluirPedidosListos: boolean;
+  segundosPorPantalla: number;
+}
+interface Cartelera {
+  tvActiva: boolean;
+  plantilla: string;
+  titulo: string;
+  perfiles: PerfilTv[];
+  secciones: { id: string; titulo: string; platoIds: string[] }[];
+}
+interface Plato {
+  id: string;
+  nombre: string;
+  stockCantidad: number | null;
+  agotadoPorStock: boolean;
+  movimiento?: MovimientoStock;
+}
+interface MovimientoStock {
+  delta: number;
+  saldoResultante: number;
+  motivo: string;
+  pedidoId: string | null;
+  usuarioNombre: string | null;
+}
+interface VistaTv {
+  activa: boolean;
+  plantilla: string;
+  titulo: string;
+  segundosPorPantalla: number;
+  perfil: PerfilTv;
+  secciones: {
+    titulo: string;
+    platos: {
+      id: string;
+      disponible: boolean;
+      stockCantidad: number | null;
+      agotadoPorStock: boolean;
+    }[];
+  }[];
 }
 
 const body = <T>(res: request.Response): ApiResponse<T> =>
@@ -541,6 +588,385 @@ describe('Krunch API (e2e)', () => {
     );
     expect(dos.id).toBe(uno.id);
     expect(dos.numeroDia).toBe(uno.numeroDia);
+  });
+
+  it('perfiles TV: tv1 grid por defecto, tv2 menu, ?perfil elige y <3 se rechaza', async () => {
+    const cartelera = data<Cartelera>(
+      await api().get('/cartelera').set(bearer(admin.accessToken)).expect(200),
+    );
+    expect(cartelera.perfiles).toHaveLength(2);
+    expect(cartelera.perfiles[0]).toMatchObject({
+      id: 'tv1',
+      plantilla: 'grid',
+    });
+    expect(cartelera.perfiles[1]).toMatchObject({
+      id: 'tv2',
+      plantilla: 'menu',
+    });
+    expect(cartelera.plantilla).toBe('grid'); // raíz = espejo de tv1
+
+    const tv1 = data<VistaTv>(await api().get('/tv').expect(200));
+    expect(tv1.perfil.id).toBe('tv1');
+    expect(tv1.plantilla).toBe('grid');
+    const tv2 = data<VistaTv>(await api().get('/tv?perfil=tv2').expect(200));
+    expect(tv2.perfil.id).toBe('tv2');
+    expect(tv2.plantilla).toBe('menu');
+    expect(tv2.secciones.length).toBeGreaterThan(0);
+    await api().get('/tv?perfil=tv3').expect(400);
+
+    const secciones = cartelera.secciones.map((sec) => ({
+      titulo: sec.titulo,
+      platoIds: sec.platoIds,
+    }));
+    // segundosPorPantalla < 3 en un perfil → 400
+    await api()
+      .put('/cartelera')
+      .set(bearer(admin.accessToken))
+      .send({
+        tvActiva: true,
+        perfiles: [
+          cartelera.perfiles[0],
+          { ...cartelera.perfiles[1], segundosPorPantalla: 2 },
+        ],
+        secciones,
+      })
+      .expect(400);
+
+    // PUT con perfiles + raíz espejo de tv1
+    const guardada = data<Cartelera>(
+      await api()
+        .put('/cartelera')
+        .set(bearer(admin.accessToken))
+        .send({
+          tvActiva: true,
+          plantilla: cartelera.perfiles[0].plantilla,
+          titulo: cartelera.perfiles[0].titulo,
+          mostrarPrecios: cartelera.perfiles[0].mostrarPrecios,
+          incluirPedidosListos: cartelera.perfiles[0].incluirPedidosListos,
+          segundosPorPantalla: cartelera.perfiles[0].segundosPorPantalla,
+          perfiles: [
+            cartelera.perfiles[0],
+            {
+              ...cartelera.perfiles[1],
+              titulo: 'PROMOS',
+              segundosPorPantalla: 7,
+            },
+          ],
+          secciones,
+        })
+        .expect(200),
+    );
+    expect(guardada.perfiles[1]).toMatchObject({
+      titulo: 'PROMOS',
+      segundosPorPantalla: 7,
+    });
+    const tv2b = data<VistaTv>(await api().get('/tv?perfil=tv2').expect(200));
+    expect(tv2b).toMatchObject({ titulo: 'PROMOS', segundosPorPantalla: 7 });
+    const tv1b = data<VistaTv>(await api().get('/tv').expect(200));
+    expect(tv1b.titulo).toBe(cartelera.perfiles[0].titulo);
+
+    // PUT solo raíz (cliente viejo): cambia tv1 y conserva tv2
+    const soloRaiz = data<Cartelera>(
+      await api()
+        .put('/cartelera')
+        .set(bearer(admin.accessToken))
+        .send({
+          tvActiva: true,
+          plantilla: 'destacado',
+          titulo: 'HOY',
+          mostrarPrecios: true,
+          incluirPedidosListos: true,
+          segundosPorPantalla: 9,
+          secciones,
+        })
+        .expect(200),
+    );
+    expect(soloRaiz.plantilla).toBe('destacado');
+    expect(soloRaiz.perfiles[0]).toMatchObject({
+      plantilla: 'destacado',
+      titulo: 'HOY',
+    });
+    expect(soloRaiz.perfiles[1]).toMatchObject({ titulo: 'PROMOS' });
+
+    // Restaurar la cartelera de la semilla para el resto de la suite
+    await api()
+      .put('/cartelera')
+      .set(bearer(admin.accessToken))
+      .send({
+        tvActiva: true,
+        plantilla: 'grid',
+        titulo: 'NUESTRO MENÚ',
+        mostrarPrecios: true,
+        incluirPedidosListos: true,
+        segundosPorPantalla: 9,
+        perfiles: [
+          {
+            id: 'tv1',
+            nombre: 'TV 1',
+            plantilla: 'grid',
+            titulo: 'NUESTRO MENÚ',
+            mostrarPrecios: true,
+            incluirPedidosListos: true,
+            segundosPorPantalla: 9,
+          },
+          {
+            id: 'tv2',
+            nombre: 'TV 2',
+            plantilla: 'menu',
+            titulo: 'NUESTRO MENÚ',
+            mostrarPrecios: true,
+            incluirPedidosListos: true,
+            segundosPorPantalla: 9,
+          },
+        ],
+        secciones,
+      })
+      .expect(200);
+  });
+
+  it('stock opcional: ajuste, venta atómica, idempotencia, edición y anulación', async () => {
+    const papasId = platos['Papas rústicas'];
+    const maltaId = platos['Malta 355 ml'];
+    const plato = async (id: string) =>
+      data<Plato>(
+        await api()
+          .get(`/platos/${id}`)
+          .set(bearer(admin.accessToken))
+          .expect(200),
+      );
+    const historial = async (id: string) =>
+      data<MovimientoStock[]>(
+        await api()
+          .get(`/platos/${id}/stock/historial`)
+          .set(bearer(admin.accessToken))
+          .expect(200),
+      );
+
+    // Sin control por defecto; ajuste sobre plato sin control → 409
+    expect((await plato(papasId)).stockCantidad).toBeNull();
+    await api()
+      .post(`/platos/${maltaId}/stock/ajuste`)
+      .set(bearer(admin.accessToken))
+      .send({ delta: 5, motivo: 'conteo' })
+      .expect(409);
+    // Activar control con 3 y ajustar -1 por merma
+    const activado = data<Plato>(
+      await api()
+        .patch(`/platos/${papasId}`)
+        .set(bearer(admin.accessToken))
+        .send({ stockCantidad: 3 })
+        .expect(200),
+    );
+    expect(activado).toMatchObject({
+      stockCantidad: 3,
+      agotadoPorStock: false,
+    });
+    const ajustado = data<Plato>(
+      await api()
+        .post(`/platos/${papasId}/stock/ajuste`)
+        .set(bearer(admin.accessToken))
+        .send({ delta: -1, motivo: 'merma' })
+        .expect(200),
+    );
+    expect(ajustado.stockCantidad).toBe(2);
+    expect(ajustado.movimiento).toMatchObject({
+      delta: -1,
+      saldoResultante: 2,
+      motivo: 'merma',
+    });
+    // Ajuste que dejaría negativo → 409
+    await api()
+      .post(`/platos/${papasId}/stock/ajuste`)
+      .set(bearer(admin.accessToken))
+      .send({ delta: -5, motivo: 'merma' })
+      .expect(409);
+
+    // Venta de 2 con clave de idempotencia: descuenta una sola vez
+    const cuerpo = {
+      items: [{ platoId: papasId, cantidad: 2 }],
+      referencia: 'Stock e2e',
+      claveIdempotencia: 'e2e-stock-0001',
+    };
+    const pedido = data<Pedido>(
+      await api()
+        .post('/pedidos')
+        .set(bearer(admin.accessToken))
+        .send(cuerpo)
+        .expect(201),
+    );
+    expect(await plato(papasId)).toMatchObject({
+      stockCantidad: 0,
+      agotadoPorStock: true,
+    });
+    const reintento = data<Pedido>(
+      await api()
+        .post('/pedidos')
+        .set(bearer(admin.accessToken))
+        .send(cuerpo)
+        .expect(201),
+    );
+    expect(reintento.id).toBe(pedido.id);
+    expect((await plato(papasId)).stockCantidad).toBe(0);
+
+    // Sin stock → 409 y la TV lo muestra no disponible
+    await api()
+      .post('/pedidos')
+      .set(bearer(admin.accessToken))
+      .send({ items: [{ platoId: papasId, cantidad: 1 }], referencia: 'X' })
+      .expect(409);
+    const tv = data<VistaTv>(await api().get('/tv').expect(200));
+    const enTv = tv.secciones
+      .flatMap((sec) => sec.platos)
+      .find((p) => p.id === papasId)!;
+    expect(enTv).toMatchObject({
+      disponible: false,
+      stockCantidad: 0,
+      agotadoPorStock: true,
+    });
+
+    // Editar 2 → 1 devuelve 1; anular devuelve el resto una sola vez
+    const itemId = pedido.items[0].id;
+    await api()
+      .patch(`/pedidos/${pedido.id}`)
+      .set(bearer(admin.accessToken))
+      .send({
+        items: [{ itemId, platoId: papasId, cantidad: 1, nota: '' }],
+        referencia: 'Stock e2e',
+      })
+      .expect(200);
+    expect((await plato(papasId)).stockCantidad).toBe(1);
+    await api()
+      .post(`/pedidos/${pedido.id}/anular`)
+      .set(bearer(admin.accessToken))
+      .send({ motivo: 'prueba stock' })
+      .expect(200);
+    expect((await plato(papasId)).stockCantidad).toBe(2);
+    await api()
+      .post(`/pedidos/${pedido.id}/anular`)
+      .set(bearer(admin.accessToken))
+      .send({ motivo: 'otra vez' })
+      .expect(409);
+    expect((await plato(papasId)).stockCantidad).toBe(2);
+
+    // Historial completo, recientes primero, con pedido y usuario
+    const movimientos = await historial(papasId);
+    expect(
+      movimientos.map((m) => [m.motivo, m.delta, m.saldoResultante]),
+    ).toEqual([
+      ['anulacion', 1, 2],
+      ['edicion', 1, 1],
+      ['venta', -2, 0],
+      ['merma', -1, 2],
+      ['ajuste', 3, 3],
+    ]);
+    expect(movimientos[2].pedidoId).toBe(pedido.id);
+    expect(movimientos[2].usuarioNombre).toBeTruthy();
+
+    // Concurrencia: stock 1 y dos pedidos a la vez → uno vende, otro 409
+    await api()
+      .patch(`/platos/${papasId}`)
+      .set(bearer(admin.accessToken))
+      .send({ stockCantidad: 1 })
+      .expect(200);
+    const simultaneos = await Promise.all([
+      api()
+        .post('/pedidos')
+        .set(bearer(admin.accessToken))
+        .send({
+          items: [{ platoId: papasId, cantidad: 1 }],
+          referencia: 'Simultáneo A',
+        }),
+      api()
+        .post('/pedidos')
+        .set(bearer(admin.accessToken))
+        .send({
+          items: [{ platoId: papasId, cantidad: 1 }],
+          referencia: 'Simultáneo B',
+        }),
+    ]);
+    expect(simultaneos.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await plato(papasId)).stockCantidad).toBe(0);
+    const ventas = (await historial(papasId)).filter(
+      (m) => m.motivo === 'venta',
+    );
+    expect(ventas).toHaveLength(2); // la primera venta + la ganadora
+
+    // Desactivar el control: vuelve a venderse sin límite
+    const desactivado = data<Plato>(
+      await api()
+        .patch(`/platos/${papasId}`)
+        .set(bearer(admin.accessToken))
+        .send({ stockCantidad: null })
+        .expect(200),
+    );
+    expect(desactivado).toMatchObject({
+      stockCantidad: null,
+      agotadoPorStock: false,
+    });
+    const libre = data<Pedido>(
+      await api()
+        .post('/pedidos')
+        .set(bearer(admin.accessToken))
+        .send({
+          items: [{ platoId: papasId, cantidad: 5 }],
+          referencia: 'Libre',
+        })
+        .expect(201),
+    );
+    await api()
+      .post(`/pedidos/${libre.id}/anular`)
+      .set(bearer(admin.accessToken))
+      .send({ motivo: 'cierre prueba' })
+      .expect(200);
+    expect((await plato(papasId)).stockCantidad).toBeNull();
+  });
+
+  it('crear plato con stock 0 nace agotado; stock negativo → 400', async () => {
+    const categorias = data<{ id: string }[]>(
+      await api().get('/categorias').set(bearer(admin.accessToken)).expect(200),
+    );
+    const creado = data<Plato>(
+      await api()
+        .post('/platos')
+        .set(bearer(admin.accessToken))
+        .send({
+          nombre: 'Especial stock e2e',
+          categoriaId: categorias[0].id,
+          precioUsd: 5,
+          stockCantidad: 0,
+        })
+        .expect(201),
+    );
+    expect(creado).toMatchObject({
+      stockCantidad: 0,
+      agotadoPorStock: true,
+    });
+    const movimientos = data<MovimientoStock[]>(
+      await api()
+        .get(`/platos/${creado.id}/stock/historial`)
+        .set(bearer(admin.accessToken))
+        .expect(200),
+    );
+    expect(movimientos).toHaveLength(1);
+    expect(movimientos[0]).toMatchObject({
+      motivo: 'inicial',
+      delta: 0,
+      saldoResultante: 0,
+    });
+    await api()
+      .post('/platos')
+      .set(bearer(admin.accessToken))
+      .send({
+        nombre: 'Stock negativo e2e',
+        categoriaId: categorias[0].id,
+        precioUsd: 5,
+        stockCantidad: -1,
+      })
+      .expect(400);
+    await api()
+      .delete(`/platos/${creado.id}`)
+      .set(bearer(admin.accessToken))
+      .expect(200);
   });
 
   it('health público, headers de seguridad y reinicio deshabilitado por defecto', async () => {

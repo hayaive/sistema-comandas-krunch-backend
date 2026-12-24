@@ -15,6 +15,7 @@ function setup() {
         precioUsd: 6.5,
         moneda: 'usd',
         disponible: true,
+        stockCantidad: null,
       },
     ]),
     tasaVigente: jest.fn().mockResolvedValue(939),
