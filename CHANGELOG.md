@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.14.4] - 2026-12-24
+### Corregido
+- **Guardar TV 1 con «Plato héroe» o «Burbujas» rebotaba** («Los datos no cumplen las reglas del negocio»): la v1.14.2 aceptó las plantillas nuevas en dominio/DTO pero el CHECK de `configuracion.cartelera_plantilla` (espejo de tv1) seguía con las 4 viejas; tv2 sí guardaba porque vive en el jsonb de perfiles. Migración `PlantillasTvNuevasCheck1766400000000` (**exige `npm run migration:run` al desplegar**) reemplaza el CHECK por las 6 plantillas aceptadas.
+
 ## [1.14.3] - 2026-12-24
 ### Corregido
 - **La venta cuenta cuando se cobra**: `GET /ventas/historial` solo devuelve pedidos «pagado» y el rango de fechas va por `cobrado_el`, no por creación. Antes un pedido en cocina o por cobrar aparecía en el histórico de ventas (y contaba en el total del rango) aunque el dinero no hubiera entrado. Resumen y Cierre ya sumaban solo cobros/pagados; sin migración.

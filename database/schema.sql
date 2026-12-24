@@ -297,7 +297,7 @@ create table configuracion (
   zona_horaria             text not null default 'America/Caracas',  -- límite del "día"
   tv_activa                boolean not null default true,
   cartelera_plantilla      text not null default 'grid'
-                             check (cartelera_plantilla in ('grid','destacado','menu','foto')),
+                             check (cartelera_plantilla in ('grid','heroe','menu','burbujas','destacado','foto')),
   cartelera_titulo         text not null default '',
   cartelera_mostrar_precios      boolean not null default true,
   cartelera_incluir_pedidos_listos boolean not null default true,
