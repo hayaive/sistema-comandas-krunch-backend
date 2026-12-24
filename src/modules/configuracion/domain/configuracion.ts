@@ -1,6 +1,8 @@
 import { InvalidInputError } from '../../../shared/domain/errors';
 
-export const PLANTILLAS = ['grid', 'destacado', 'menu', 'foto'] as const;
+/* Elegidas por Elis 2026-12-24: grid, heroe, menu (pizarra), burbujas.
+   destacado/foto quedan aceptadas por compatibilidad con perfiles guardados. */
+export const PLANTILLAS = ['grid', 'heroe', 'menu', 'burbujas', 'destacado', 'foto'] as const;
 export type Plantilla = (typeof PLANTILLAS)[number];
 export const ANCHOS_TICKET = [58, 80] as const;
 export type AnchoTicket = (typeof ANCHOS_TICKET)[number];
