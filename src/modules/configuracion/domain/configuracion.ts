@@ -2,7 +2,14 @@ import { InvalidInputError } from '../../../shared/domain/errors';
 
 /* Elegidas por Elis 2026-12-24: grid, heroe, menu (pizarra), burbujas.
    destacado/foto quedan aceptadas por compatibilidad con perfiles guardados. */
-export const PLANTILLAS = ['grid', 'heroe', 'menu', 'burbujas', 'destacado', 'foto'] as const;
+export const PLANTILLAS = [
+  'grid',
+  'heroe',
+  'menu',
+  'burbujas',
+  'destacado',
+  'foto',
+] as const;
 export type Plantilla = (typeof PLANTILLAS)[number];
 export const ANCHOS_TICKET = [58, 80] as const;
 export type AnchoTicket = (typeof ANCHOS_TICKET)[number];
@@ -25,7 +32,7 @@ export interface SeccionCartelera {
   platoIds: string[];
 }
 
-/** Ajustes de una pantalla TV. Las secciones de la cartelera son compartidas. */
+/** Ajustes de una pantalla TV; cada perfil elige qué secciones muestra. */
 export interface PerfilTv {
   id: PerfilTvId;
   nombre: string;
@@ -35,6 +42,12 @@ export interface PerfilTv {
   incluirPedidosListos: boolean;
   /** Rotación de pantallas: mínimo 3 s (menos es ilegible). */
   segundosPorPantalla: number;
+  /**
+   * Secciones que muestra ESTA pantalla (ej. tv1 comidas, tv2 bebidas).
+   * Vacío = todas (compatibilidad con perfiles guardados antes de esto).
+   * Los ids de sección son estables entre guardados.
+   */
+  seccionIds: string[];
 }
 
 export interface Cartelera {
@@ -61,11 +74,18 @@ export interface GuardarCarteleraInput {
   mostrarPrecios?: boolean;
   incluirPedidosListos?: boolean;
   segundosPorPantalla?: number;
-  perfiles?: PerfilTv[];
+  perfiles?: Array<Omit<PerfilTv, 'seccionIds'> & { seccionIds?: string[] }>;
   secciones: SeccionCartelera[];
 }
 
-type AjustesTv = Omit<PerfilTv, 'id' | 'nombre'>;
+type AjustesTv = Pick<
+  PerfilTv,
+  | 'plantilla'
+  | 'titulo'
+  | 'mostrarPrecios'
+  | 'incluirPedidosListos'
+  | 'segundosPorPantalla'
+>;
 
 const ajustesRaiz = (c: AjustesTv): AjustesTv => ({
   plantilla: c.plantilla,
@@ -84,8 +104,14 @@ export function perfilesPorDefecto(raiz: AjustesTv): PerfilTv[] {
   /* ajustesRaiz recorta campos ajenos si llega la cartelera completa. */
   const ajustes = ajustesRaiz(raiz);
   return [
-    { id: 'tv1', nombre: 'TV 1', ...ajustes },
-    { id: 'tv2', nombre: 'TV 2', ...ajustes, plantilla: 'menu' },
+    { id: 'tv1', nombre: 'TV 1', ...ajustes, seccionIds: [] },
+    {
+      id: 'tv2',
+      nombre: 'TV 2',
+      ...ajustes,
+      plantilla: 'menu',
+      seccionIds: [],
+    },
   ];
 }
 
@@ -142,6 +168,15 @@ export function normalizarPerfiles(
           segundos <= 120
             ? segundos
             : defecto.segundosPorPantalla,
+        seccionIds: Array.isArray(crudo.seccionIds)
+          ? [
+              ...new Set(
+                crudo.seccionIds.filter(
+                  (x): x is string => typeof x === 'string' && x.length > 0,
+                ),
+              ),
+            ].slice(0, 30)
+          : [],
       };
     })
     .map((perfil) =>
@@ -158,7 +193,8 @@ export function normalizarPerfiles(
  */
 export function fundirPerfiles(
   actuales: PerfilTv[],
-  entrantes: PerfilTv[] | undefined,
+  entrantes:
+    Array<Omit<PerfilTv, 'seccionIds'> & { seccionIds?: string[] }> | undefined,
   raizEntrante: Partial<AjustesTv>,
 ): PerfilTv[] {
   const porId = new Map(actuales.map((p) => [p.id, { ...p }]));
@@ -177,7 +213,14 @@ export function fundirPerfiles(
           perfil: p.id,
         });
       vistos.add(p.id);
-      porId.set(p.id, { ...p, nombre: p.nombre.trim() });
+      porId.set(p.id, {
+        ...p,
+        nombre: p.nombre.trim(),
+        /* Cliente viejo sin seccionIds: conserva la selección actual. */
+        seccionIds: p.seccionIds
+          ? [...new Set(p.seccionIds)]
+          : porId.get(p.id)!.seccionIds,
+      });
     }
   }
   const perfiles = PERFILES_TV.map((id) => porId.get(id)!);
@@ -200,6 +243,15 @@ export function fundirPerfiles(
       throw new InvalidInputError(`El perfil ${p.id} necesita un nombre`, {
         perfil: p.id,
       });
+    if (
+      !Array.isArray(p.seccionIds) ||
+      p.seccionIds.length > 30 ||
+      p.seccionIds.some((x) => typeof x !== 'string' || !x)
+    )
+      throw new InvalidInputError(
+        `seccionIds del perfil ${p.id} no es válido`,
+        { perfil: p.id },
+      );
   }
   return perfiles;
 }

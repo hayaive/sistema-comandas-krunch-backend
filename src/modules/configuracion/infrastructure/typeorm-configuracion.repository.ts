@@ -86,11 +86,25 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
         perfiles: c.perfiles,
       });
       await m.query('DELETE FROM cartelera_secciones'); // CASCADE borra sus platos
+      const idsVistos = new Set<string>();
       for (const [i, s] of c.secciones.entries()) {
+        /* Id estable: si la sección ya existía, conserva su id para que la
+           selección de secciones por perfil TV no se pierda al guardar. */
+        const idEstable =
+          s.id &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            s.id,
+          ) &&
+          !idsVistos.has(s.id)
+            ? s.id
+            : null;
+        if (idEstable) idsVistos.add(idEstable);
         const sec = await one<{ id: string }>(
           m,
-          'INSERT INTO cartelera_secciones (titulo, orden) VALUES ($1, $2) RETURNING id',
-          [s.titulo, i + 1],
+          idEstable
+            ? 'INSERT INTO cartelera_secciones (id, titulo, orden) VALUES ($1, $2, $3) RETURNING id'
+            : 'INSERT INTO cartelera_secciones (titulo, orden) VALUES ($1, $2) RETURNING id',
+          idEstable ? [idEstable, s.titulo, i + 1] : [s.titulo, i + 1],
         );
         await m.query(
           `INSERT INTO cartelera_seccion_platos (seccion_id, plato_id, orden)
