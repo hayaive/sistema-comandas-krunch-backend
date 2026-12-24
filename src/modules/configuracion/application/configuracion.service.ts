@@ -125,6 +125,14 @@ export class ConfiguracionService {
         segundosPorPantalla: entrada.segundosPorPantalla,
       }),
     );
+    /* Poda de secciones borradas: solo si la entrada trae ids (cliente
+       nuevo); un cliente viejo sin ids no debe borrar la selección. */
+    const idsEntrada = new Set(
+      entrada.secciones.map((sec) => sec.id).filter(Boolean),
+    );
+    if (idsEntrada.size > 0)
+      for (const p of perfiles)
+        p.seccionIds = p.seccionIds.filter((id) => idsEntrada.has(id));
     const cartelera = carteleraConPerfiles(
       entrada.tvActiva,
       perfiles,
@@ -139,8 +147,9 @@ export class ConfiguracionService {
 
   /**
    * Vista pública de la TV del local (sin login). `perfil` elige la
-   * pantalla (tv1|tv2); sin parámetro, tv1. Las secciones son compartidas;
-   * plantilla/título/precios/pedidos/rotación salen del perfil elegido.
+   * pantalla (tv1|tv2); sin parámetro, tv1. Plantilla/título/precios/
+   * pedidos/rotación y las secciones mostradas salen del perfil elegido
+   * (seccionIds vacío = todas).
    */
   async vistaTv(perfilId?: string): Promise<VistaTv> {
     if (
@@ -178,7 +187,7 @@ export class ConfiguracionService {
       mostrarPrecios: perfil.mostrarPrecios,
       segundosPorPantalla: perfil.segundosPorPantalla,
       tasaBcv: tasa,
-      secciones,
+      secciones: filtrarSecciones(secciones, perfil.seccionIds),
       pedidos: vivos && {
         enCocina: vivos
           .filter((p) => p.estado === 'cocina')
@@ -189,4 +198,18 @@ export class ConfiguracionService {
       },
     };
   }
+}
+
+/**
+ * Secciones de un perfil: vacío = todas. Si la selección quedó huérfana
+ * (ningún id existe ya, p. ej. guardado de un cliente viejo que regeneró
+ * los ids), se muestran todas antes que una pantalla en blanco.
+ */
+function filtrarSecciones<T extends { id: string }>(
+  secciones: T[],
+  seccionIds: string[],
+): T[] {
+  if (seccionIds.length === 0) return secciones;
+  const elegidas = secciones.filter((sec) => seccionIds.includes(sec.id));
+  return elegidas.length > 0 ? elegidas : secciones;
 }

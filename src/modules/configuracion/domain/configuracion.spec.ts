@@ -36,7 +36,11 @@ describe('perfiles TV', () => {
 
   it('por defecto tv1 conserva la raíz (grid) y tv2 nace menu', () => {
     const perfiles = perfilesPorDefecto(raiz);
-    expect(perfiles[0]).toMatchObject({ id: 'tv1', plantilla: 'grid' });
+    expect(perfiles[0]).toMatchObject({
+      id: 'tv1',
+      plantilla: 'grid',
+      seccionIds: [],
+    });
     expect(perfiles[1]).toMatchObject({
       id: 'tv2',
       plantilla: 'menu',
@@ -83,6 +87,9 @@ describe('perfiles TV', () => {
       titulo: 'MENÚ',
       segundosPorPantalla: 9,
     });
+    /* Sin seccionIds guardado (perfil viejo): vacío = todas. */
+    expect(perfiles[0].seccionIds).toEqual([]);
+    expect(perfiles[1].seccionIds).toEqual([]);
     /* segundos < 3 guardado a mano: cae al valor por defecto. */
     expect(perfiles[1]).toMatchObject({
       nombre: 'Pared',

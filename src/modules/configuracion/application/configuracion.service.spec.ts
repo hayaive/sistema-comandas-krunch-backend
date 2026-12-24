@@ -22,6 +22,7 @@ const cartelera: Cartelera = {
       mostrarPrecios: false,
       incluirPedidosListos: true,
       segundosPorPantalla: 9,
+      seccionIds: [],
     },
     {
       id: 'tv2',
@@ -31,6 +32,7 @@ const cartelera: Cartelera = {
       mostrarPrecios: true,
       incluirPedidosListos: false,
       segundosPorPantalla: 12,
+      seccionIds: ['sec-bebidas'],
     },
   ],
   secciones: [],
@@ -41,7 +43,10 @@ function setup(c: Cartelera) {
     negocio: jest.fn().mockResolvedValue({ nombreNegocio: 'Krunch' }),
     cartelera: jest.fn().mockResolvedValue(c),
     guardarCartelera: jest.fn().mockResolvedValue(undefined),
-    seccionesConPlatos: jest.fn().mockResolvedValue([]),
+    seccionesConPlatos: jest.fn().mockResolvedValue([
+      { id: 'sec-comidas', titulo: 'Comidas', platos: [] },
+      { id: 'sec-bebidas', titulo: 'Bebidas', platos: [] },
+    ]),
     tasaVigente: jest.fn().mockResolvedValue(124.5),
     pedidosVivos: jest.fn().mockResolvedValue([
       { numeroDia: 3, estado: 'cocina' },
@@ -108,6 +113,31 @@ describe('vista TV pública', () => {
     });
     expect(repo.tasaVigente).toHaveBeenCalled();
     expect(repo.pedidosVivos).not.toHaveBeenCalled();
+  });
+
+  it('seccionIds vacío = todas; con selección solo esas (tv2 bebidas)', async () => {
+    const { service } = setup(cartelera);
+    const tv1 = await service.vistaTv('tv1');
+    const tv2 = await service.vistaTv('tv2');
+    if (!tv1.activa || !tv2.activa) throw new Error('deben estar activas');
+    expect(tv1.secciones.map((x) => x.id)).toEqual([
+      'sec-comidas',
+      'sec-bebidas',
+    ]);
+    expect(tv2.secciones.map((x) => x.id)).toEqual(['sec-bebidas']);
+  });
+
+  it('selección huérfana (ids que ya no existen) → todas, no pantalla en blanco', async () => {
+    const c = {
+      ...cartelera,
+      perfiles: cartelera.perfiles.map((p) =>
+        p.id === 'tv2' ? { ...p, seccionIds: ['sec-borrada'] } : p,
+      ),
+    };
+    const { service } = setup(c);
+    const tv2 = await service.vistaTv('tv2');
+    if (!tv2.activa) throw new Error('debe estar activa');
+    expect(tv2.secciones).toHaveLength(2);
   });
 
   it('perfil desconocido → 400', async () => {
@@ -299,6 +329,40 @@ describe('guardar cartelera: perfiles y raíz de compatibilidad', () => {
       }),
     ).rejects.toBeInstanceOf(InvalidInputError);
     expect(repo.guardarCartelera).not.toHaveBeenCalled();
+  });
+
+  it('guardar poda seccionIds de secciones borradas y conserva las vivas', async () => {
+    const { service, repo } = setup(cartelera);
+    await service.guardarCartelera({
+      tvActiva: true,
+      perfiles: [
+        { ...cartelera.perfiles[0], seccionIds: ['sec-comidas', 'sec-vieja'] },
+        cartelera.perfiles[1],
+      ],
+      secciones: [
+        { id: 'sec-comidas', titulo: 'Comidas', platoIds: [] },
+        { id: 'sec-bebidas', titulo: 'Bebidas', platoIds: [] },
+      ],
+    });
+    const guardada = (
+      repo.guardarCartelera.mock.calls as unknown[][]
+    )[0][0] as Cartelera;
+    expect(guardada.perfiles[0].seccionIds).toEqual(['sec-comidas']);
+    expect(guardada.perfiles[1].seccionIds).toEqual(['sec-bebidas']);
+  });
+
+  it('cliente viejo sin seccionIds ni ids de sección conserva la selección', async () => {
+    const { service, repo } = setup(cartelera);
+    const tv2Viejo = { ...cartelera.perfiles[1], seccionIds: undefined };
+    await service.guardarCartelera({
+      tvActiva: true,
+      perfiles: [tv2Viejo],
+      secciones: [{ titulo: 'Bebidas', platoIds: [] }],
+    });
+    const guardada = (
+      repo.guardarCartelera.mock.calls as unknown[][]
+    )[0][0] as Cartelera;
+    expect(guardada.perfiles[1].seccionIds).toEqual(['sec-bebidas']);
   });
 
   it('perfil repetido se rechaza', async () => {

@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.15.0] - 2026-12-24
+### Añadido
+- **Secciones por televisor**: cada perfil TV (`tv1`/`tv2`) guarda `seccionIds` — las secciones que muestra esa pantalla (ej. TV 1 comidas, TV 2 bebidas); **vacío = todas**, así los perfiles guardados antes siguen mostrando la cartelera completa. `GET /tv?perfil=tv1|tv2` filtra las secciones según el perfil (si la selección quedó huérfana, responde todas antes que una pantalla en blanco). Los **ids de sección ahora son estables entre guardados** (`PUT /cartelera` acepta `secciones[].id` y lo conserva; antes se regeneraban en cada guardado) y al guardar se podan los `seccionIds` de secciones borradas. Un cliente viejo que no mande `seccionIds` conserva la selección actual. Sin migración (jsonb).
+
 ## [1.14.2] - 2026-12-24
 ### Añadido
 - **Plantillas TV «Plato héroe» y «Burbujas»**: `PLANTILLAS` acepta `heroe` y `burbujas` (elegidas por Elis junto a Grid naranja y Menú pizarra) en perfiles tv1/tv2 y raíz; `destacado`/`foto` siguen aceptadas por compatibilidad. Sin migración.

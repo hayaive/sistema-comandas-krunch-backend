@@ -58,6 +58,22 @@ describe('GuardarCarteleraDto · perfiles TV', () => {
     await expect(validate(bueno)).resolves.toEqual([]);
   });
 
+  it('seccionIds por perfil e id de sección estables (UUID) se aceptan; no-UUID se rechaza', async () => {
+    const sec = '11111111-1111-4111-8111-111111111111';
+    const bueno = plainToInstance(GuardarCarteleraDto, {
+      tvActiva: true,
+      perfiles: [{ ...perfil(9), seccionIds: [sec] }],
+      secciones: [{ id: sec, titulo: 'Bebidas', platoIds: [] }],
+    });
+    await expect(validate(bueno)).resolves.toEqual([]);
+    const malo = plainToInstance(GuardarCarteleraDto, {
+      tvActiva: true,
+      perfiles: [{ ...perfil(9), seccionIds: ['bebidas'] }],
+      secciones: [],
+    });
+    expect((await validate(malo)).length).toBeGreaterThan(0);
+  });
+
   it('id de perfil fuera de tv1|tv2 se rechaza', async () => {
     const dto = plainToInstance(GuardarCarteleraDto, {
       tvActiva: true,
