@@ -82,4 +82,16 @@ describe('GuardarCarteleraDto · perfiles TV', () => {
     });
     expect((await validate(dto)).length).toBeGreaterThan(0);
   });
+
+  it('seccionIds null (todas) y [] (ninguna) se aceptan y se distinguen', async () => {
+    for (const seccionIds of [null, []]) {
+      const dto = plainToInstance(GuardarCarteleraDto, {
+        tvActiva: true,
+        perfiles: [{ ...perfil(9), seccionIds }],
+        secciones: [],
+      });
+      await expect(validate(dto)).resolves.toEqual([]);
+      expect(dto.perfiles?.[0].seccionIds).toEqual(seccionIds);
+    }
+  });
 });

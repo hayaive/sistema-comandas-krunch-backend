@@ -5,6 +5,7 @@ import {
   NotFoundError,
 } from '../../../shared/domain/errors';
 import { bsAUsd } from '../../../shared/domain/money';
+import { rangoNegocio } from '../../../shared/domain/zona-horaria';
 import type { PageRequest, Paginated } from '../../../shared/domain/pagination';
 import { calcularPago, type PagoVista } from '../domain/pago';
 import { PagosRepository, type MetodoCobro } from './pagos.repository';
@@ -169,7 +170,13 @@ export class PagosService {
     return this.repo.listarPorJornada(page, jornadaId);
   }
 
+  /**
+   * Histórico por rango en hora del negocio (America/Caracas): una fecha
+   * sola (YYYY-MM-DD) es el día completo en Caracas, no en UTC ni en la
+   * zona del servidor; con desfase explícito se respeta el instante.
+   */
   historialVentas(desde: string, hasta: string) {
-    return this.repo.historialVentas(desde, hasta);
+    const rango = rangoNegocio(desde, hasta);
+    return this.repo.historialVentas(rango.desde, rango.hasta);
   }
 }

@@ -7,9 +7,7 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
    (23514 → «Los datos no cumplen las reglas del negocio»). tv2 sí guardaba
    porque vive solo en el jsonb de perfiles. Esta migración reemplaza el
    CHECK por uno con las 6 plantillas aceptadas. */
-export class PlantillasTvNuevasCheck1766400000000
-  implements MigrationInterface
-{
+export class PlantillasTvNuevasCheck1766400000000 implements MigrationInterface {
   name = 'PlantillasTvNuevasCheck1766400000000';
 
   async up(queryRunner: QueryRunner): Promise<void> {

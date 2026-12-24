@@ -27,12 +27,16 @@ export abstract class PedidosRepository {
     pedido: PedidoNuevo,
     tomadoPorId: string,
     claveIdempotencia?: string,
+    huellaIdempotencia?: string,
   ): Promise<string | null>;
-  /** Pedido ya creado con esa clave por ese usuario, si existe. */
+  /**
+   * Pedido ya creado con esa clave por ese usuario, con la huella de su
+   * payload (null en filas anteriores a la huella), si existe.
+   */
   abstract porClaveIdempotencia(
     tomadoPorId: string,
     clave: string,
-  ): Promise<string | null>;
+  ): Promise<{ id: string; huella: string | null } | null>;
   /** Permisos vigentes del usuario (para anular pagados / editar ajenos). */
   abstract permisosDe(usuarioId: string): Promise<Permiso[]>;
   abstract obtener(id: string): Promise<PedidoVista | null>;

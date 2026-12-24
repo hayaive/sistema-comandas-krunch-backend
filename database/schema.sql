@@ -228,6 +228,9 @@ create table pedidos (
   -- Idempotencia de creación (migración 1766200000000): clave opcional del
   -- cliente; reintentar con la misma clave no duplica el pedido.
   clave_idempotencia text,
+  -- Huella del payload (migración 1766500000000): misma clave con otro
+  -- payload = 409, no una venta descartada.
+  clave_idempotencia_huella text,
   unique (jornada_id, numero_dia),
   check (estado <> 'cobrar' or listo_el is not null),
   check (estado <> 'pagado' or cobrado_el is not null),

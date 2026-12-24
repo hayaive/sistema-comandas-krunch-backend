@@ -12,6 +12,7 @@ export abstract class MetodosPagoRepository {
     filtro: { activo?: boolean },
   ): Promise<Paginated<MetodoPago>>;
   abstract crear(datos: NuevoMetodoPago): Promise<MetodoPago>;
+  abstract obtener(id: string): Promise<MetodoPago | null>;
   abstract actualizar(
     id: string,
     cambios: CambiosMetodoPago,

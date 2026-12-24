@@ -39,7 +39,7 @@ describe('perfiles TV', () => {
     expect(perfiles[0]).toMatchObject({
       id: 'tv1',
       plantilla: 'grid',
-      seccionIds: [],
+      seccionIds: null,
     });
     expect(perfiles[1]).toMatchObject({
       id: 'tv2',
@@ -87,9 +87,9 @@ describe('perfiles TV', () => {
       titulo: 'MENÚ',
       segundosPorPantalla: 9,
     });
-    /* Sin seccionIds guardado (perfil viejo): vacío = todas. */
-    expect(perfiles[0].seccionIds).toEqual([]);
-    expect(perfiles[1].seccionIds).toEqual([]);
+    /* Sin seccionIds guardado (perfil viejo): null = todas. */
+    expect(perfiles[0].seccionIds).toBeNull();
+    expect(perfiles[1].seccionIds).toBeNull();
     /* segundos < 3 guardado a mano: cae al valor por defecto. */
     expect(perfiles[1]).toMatchObject({
       nombre: 'Pared',

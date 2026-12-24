@@ -5,6 +5,7 @@ import {
   type PageRequest,
   Paginated,
 } from '../../../shared/domain/pagination';
+import { ConflictError } from '../../../shared/domain/errors';
 import { one, rows } from '../../../shared/infrastructure/typeorm/sql';
 import type { Permiso } from '../../../shared/domain/permiso';
 import {
@@ -207,26 +208,45 @@ export class TypeormPedidosRepository extends PedidosRepository {
     pedido: PedidoNuevo,
     tomadoPorId: string,
     claveIdempotencia?: string,
+    huellaIdempotencia?: string,
   ): Promise<string | null> {
-    /* Idempotencia: reintentar el envío con la misma clave (doble toque,
-       corte de red) devuelve el pedido ya creado, no uno duplicado. */
-    if (claveIdempotencia) {
+    /* Idempotencia con huella: reintentar con la misma clave y el mismo
+       payload devuelve el pedido ya creado; la misma clave con otro
+       payload es 409, no una venta descartada en silencio. */
+    const rescatar = async (): Promise<string | null> => {
       const previo = await this.porClaveIdempotencia(
         tomadoPorId,
-        claveIdempotencia,
+        claveIdempotencia!,
       );
+      if (!previo) return null;
+      if (
+        previo.huella &&
+        huellaIdempotencia &&
+        previo.huella !== huellaIdempotencia
+      )
+        throw new ConflictError(
+          'La clave de idempotencia ya se usó para un pedido distinto',
+          { pedidoId: previo.id },
+        );
+      return previo.id;
+    };
+    if (claveIdempotencia) {
+      const previo = await rescatar();
       if (previo) return previo;
     }
     try {
-      return await this.insertar(pedido, tomadoPorId, claveIdempotencia);
+      return await this.insertar(
+        pedido,
+        tomadoPorId,
+        claveIdempotencia,
+        huellaIdempotencia,
+      );
     } catch (e) {
       /* Dos envíos simultáneos con la misma clave: el índice único deja
-         pasar uno; el otro rescata el pedido del ganador. */
+         pasar uno; el otro rescata el pedido del ganador (o 409 si su
+         payload era distinto). */
       if (claveIdempotencia && esViolacionUnica(e)) {
-        const previo = await this.porClaveIdempotencia(
-          tomadoPorId,
-          claveIdempotencia,
-        );
+        const previo = await rescatar();
         if (previo) return previo;
       }
       throw e;
@@ -236,19 +256,21 @@ export class TypeormPedidosRepository extends PedidosRepository {
   async porClaveIdempotencia(
     tomadoPorId: string,
     clave: string,
-  ): Promise<string | null> {
-    const r = await one<{ id: string }>(
+  ): Promise<{ id: string; huella: string | null } | null> {
+    const r = await one<{ id: string; huella: string | null }>(
       this.db,
-      'SELECT id FROM pedidos WHERE tomado_por_id = $1 AND clave_idempotencia = $2',
+      `SELECT id, clave_idempotencia_huella AS huella FROM pedidos
+        WHERE tomado_por_id = $1 AND clave_idempotencia = $2`,
       [tomadoPorId, clave],
     );
-    return r?.id ?? null;
+    return r ?? null;
   }
 
   private insertar(
     pedido: PedidoNuevo,
     tomadoPorId: string,
     claveIdempotencia?: string,
+    huellaIdempotencia?: string,
   ): Promise<string | null> {
     return this.db.transaction(async (m) => {
       // Correlativo atómico (data-model.md): el UPDATE bloquea la fila de la jornada,
@@ -263,8 +285,8 @@ export class TypeormPedidosRepository extends PedidosRepository {
 
       const creado = await one<{ id: string }>(
         m,
-        `INSERT INTO pedidos (jornada_id, numero_dia, tipo, referencia, nota_general, tomado_por_id, total_usd, total_bs, tasa_bcv, clave_idempotencia)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        `INSERT INTO pedidos (jornada_id, numero_dia, tipo, referencia, nota_general, tomado_por_id, total_usd, total_bs, tasa_bcv, clave_idempotencia, clave_idempotencia_huella)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
         [
           jornada.id,
           jornada.numero,
@@ -276,6 +298,7 @@ export class TypeormPedidosRepository extends PedidosRepository {
           pedido.totalBs,
           pedido.tasaBcv,
           claveIdempotencia ?? null,
+          huellaIdempotencia ?? null,
         ],
       );
       const items = pedido.items;

@@ -95,13 +95,16 @@ export class PerfilTvDto {
   @Max(120)
   segundosPorPantalla: number;
 
-  /** Secciones que muestra esta pantalla; vacío/ausente = todas. */
+  /**
+   * Secciones que muestra esta pantalla: ausente = conserva la selección,
+   * null = todas (sin selección), [] = ninguna (explícito), [ids] = esas.
+   */
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(30)
   @ArrayUnique()
   @IsUUID('all', { each: true })
-  seccionIds?: string[];
+  seccionIds?: string[] | null;
 }
 
 /**

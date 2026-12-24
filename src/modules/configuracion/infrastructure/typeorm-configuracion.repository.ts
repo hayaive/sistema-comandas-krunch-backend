@@ -83,7 +83,12 @@ export class TypeormConfiguracionRepository extends ConfiguracionRepository {
         mostrarPrecios: c.mostrarPrecios,
         incluirPedidosListos: c.incluirPedidosListos,
         segundosPorPantalla: c.segundosPorPantalla,
-        perfiles: c.perfiles,
+        /* seleccionExplicita distingue [] («ninguna», guardado nuevo) del
+           [] legado que significaba «todas» (ver normalizarPerfiles). */
+        perfiles: c.perfiles.map((p) => ({
+          ...p,
+          seleccionExplicita: p.seccionIds !== null,
+        })),
       });
       await m.query('DELETE FROM cartelera_secciones'); // CASCADE borra sus platos
       const idsVistos = new Set<string>();

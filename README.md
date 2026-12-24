@@ -65,12 +65,12 @@ La API valida las variables al arrancar y no arranca si falta alguna.
 | `POST/PATCH/DELETE /categorias[/:id]` · `POST/PATCH/DELETE /platos[/:id]` | platos |
 | `POST /platos/:id/stock/ajuste` · `GET /platos/:id/stock/historial` | platos |
 | `GET /metodos-pago` | auth |
-| `POST /metodos-pago` · `PATCH /metodos-pago/:id` | tasa o cifras |
+| `POST /metodos-pago` · `PATCH/DELETE /metodos-pago/:id` | usuarios |
 | `POST /pedidos` | pedidos |
 | `GET /pedidos?estado&jornadaId` | cocina, cobrar o cifras |
 | `GET /pedidos/:id` | pedidos, cocina, cobrar o cifras |
-| `PATCH /pedidos/:id` (editar líneas, referencia y nota; solo en `cocina`/`cobrar`) | pedidos, cocina o cobrar |
-| `POST /pedidos/:id/anular` (pagado: exige además `cierre` o `usuarios`) | cifras, cocina, cobrar, cierre o usuarios |
+| `PATCH /pedidos/:id` (editar; solo en `cocina`; autor con `pedidos` o caja) | pedidos, cocina, cobrar, cierre o usuarios |
+| `POST /pedidos/:id/anular` (autor con `pedidos` o caja; pagado: `cierre` o `usuarios`; `cifras` no anula) | pedidos, cocina, cobrar, cierre o usuarios |
 | `GET /cocina/pedidos` | cocina o cobrar |
 | `POST /cocina/pedidos/:id/listo` | cocina |
 | `POST /pedidos/:id/cobro` | cobrar |
@@ -95,9 +95,12 @@ La tasa se sincroniza sola con el BCV a las 00:00 y 12:00 de Caracas (y al arran
 - Correlativo diario atómico (`UPDATE jornadas … RETURNING`), nunca `count(*) + 1`.
 - El cobro congela la tasa vigente y `monto_bs = round(usd × tasa, 2)`; si el cliente manda `montoBs` (lo recibido real en Bs), se guarda tal cual. El vuelto nunca supera lo recibido en cada parte (se redistribuye entre partes): ningún método queda negativo en el cierre, y `numPedidos` cuenta pedidos únicos, no partes.
 - El cierre se rechaza (409) si hay pedidos en `cocina` o `cobrar`; abre la jornada siguiente. Reintentar el cierre sobre la jornada nueva vacía devuelve el cierre existente (idempotente, ventana de 10 min).
-- Crear pedido acepta `claveIdempotencia` (o header `Idempotency-Key`): el reintento devuelve el pedido original.
-- Perfiles TV: `tv1`/`tv2` con plantilla, título, precios, pedidos listos y rotación (≥ 3 s) propios; las secciones son compartidas y los campos raíz de la cartelera espejan tv1 (compatibilidad).
-- Stock opcional por plato (`stockCantidad` null = sin control): vender descuenta atómico en la transacción del pedido (409 si no alcanza), anular devuelve, editar mueve la diferencia neta y todo queda en el historial de movimientos; stock 0 = agotado también en la TV.
+- Crear pedido acepta `claveIdempotencia` (o header `Idempotency-Key`) con huella del payload: el reintento idéntico devuelve el pedido original; la misma clave con otro payload responde 409.
+- Perfiles TV: `tv1`/`tv2` con plantilla, título, precios, pedidos listos y rotación (≥ 3 s) propios; las secciones son compartidas y los campos raíz de la cartelera espejan tv1 (compatibilidad). `seccionIds`: `null` = todas (sin selección), `[]` = ninguna (explícito, no invierte a todas), `[ids]` = solo esas; ausente en el PUT = conserva la selección. Guardar sin ids de sección hereda los actuales por título/posición.
+- Stock opcional por plato (`stockCantidad` null = sin control): vender descuenta atómico en la transacción del pedido (409 si no alcanza), anular devuelve, editar mueve la diferencia neta y todo queda en el historial de movimientos; stock 0 = agotado también en la TV. El `PATCH /platos/:id` no toca el stock salvo `actualizarStock: true` explícito (con movimiento «ajuste»); el ajuste diario va por `POST /platos/:id/stock/ajuste`.
+- Totales por línea coherentes en ambas monedas: la moneda ancla manda exacta y la otra convierte el total de la línea (3 × Bs 1.000 a tasa 939 = Bs 3.000 / $3.19).
+- `GET /ventas/historial?desde&hasta`: fecha sola = día completo en America/Caracas (hasta incluido); sin zona = Caracas; con desfase se respeta el instante.
+- Reinicio/limpieza de datos: guarda dura `ALLOW_DATA_RESET` deshabilitada por defecto; solo `true` exacto la habilita.
 - Tasa manual con salto mayor de ±50 % exige `confirmarSalto: true`; precio de plato en 0 exige `permitirPrecioCero: true` y un precio en Bs que redondea a $0.00 se rechaza.
 - Los listados paginados traen `metadata.truncado` y `metadata.total` (también el histórico de ventas, con tope de 1.000).
 - El rol Admin conserva siempre los 9 permisos; los roles de sistema no se renombran ni se borran.

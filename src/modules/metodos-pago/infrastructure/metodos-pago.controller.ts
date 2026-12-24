@@ -87,21 +87,23 @@ export class MetodosPagoController {
     return this.metodos.listar(query, { activo: query.activo });
   }
 
-  @RequirePermissions('tasa', 'cifras')
+  /* Configuración del negocio: solo «usuarios» (admin). «tasa»/«cifras»
+     ya no crean, renombran ni eliminan métodos (auditoría 2026-12-24). */
+  @RequirePermissions('usuarios')
   @Post()
   crear(@Body() dto: CrearMetodoPagoDto) {
     return this.metodos.crear(dto);
   }
 
   /** Solo sin cobros históricos; con cobros se desactiva (409 con el motivo). */
-  @RequirePermissions('tasa', 'cifras')
+  @RequirePermissions('usuarios')
   @Delete(':id')
   @HttpCode(204)
   eliminar(@Param('id', ParseUUIDPipe) id: string) {
     return this.metodos.eliminar(id);
   }
 
-  @RequirePermissions('tasa', 'cifras')
+  @RequirePermissions('usuarios')
   @Patch(':id')
   actualizar(
     @Param('id', ParseUUIDPipe) id: string,

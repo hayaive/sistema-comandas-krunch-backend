@@ -40,6 +40,10 @@ export class TypeormMetodosPagoRepository extends MetodosPagoRepository {
     return this.metodos.save(this.metodos.create(datos));
   }
 
+  obtener(id: string): Promise<MetodoPago | null> {
+    return this.metodos.findOneBy({ id });
+  }
+
   async contarPagos(id: string): Promise<number> {
     const filas: { total: string }[] = await this.metodos.manager.query(
       'select count(*)::text as total from pagos where metodo_id = $1',

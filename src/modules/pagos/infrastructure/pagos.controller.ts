@@ -86,9 +86,11 @@ export class CobrarDto {
 }
 
 export class HistorialVentasDto {
+  /** YYYY-MM-DD (día en America/Caracas) o fecha-hora ISO; sin zona = Caracas. */
   @IsISO8601()
   desde: string;
 
+  /** Con fecha sola, el día va incluido completo. */
   @IsISO8601()
   hasta: string;
 }

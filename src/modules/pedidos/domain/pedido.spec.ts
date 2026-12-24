@@ -64,6 +64,27 @@ describe('armarPedido', () => {
     expect(p.tasaBcv).toBeNull();
   });
 
+  it('3 × Bs 1.000 a tasa 939: total $3.19 y Bs 3.000 coherentes', () => {
+    const p = armarPedido(
+      [{ platoId: 'bs', cantidad: 3, nota: '' }],
+      [
+        {
+          id: 'bs',
+          nombre: 'Empanada',
+          precioUsd: 1000,
+          moneda: 'bs',
+          disponible: true,
+          stockCantidad: null,
+        },
+      ],
+      '',
+      '',
+      939,
+    );
+    expect(p.totalBs).toBe(3000);
+    expect(p.totalUsd).toBe(3.19);
+  });
+
   it('con referencia es «para llevar»', () => {
     expect(
       armarPedido(
@@ -293,7 +314,29 @@ describe('editarPedido', () => {
     );
   });
 
-  it('un item cuyo plato se borró (plato_id null) se puede seguir editando', () => {
+  it('plato borrado: mantener/bajar sí, subir cantidad no', () => {
+    const actuales = [
+      {
+        id: 'i9',
+        platoId: null,
+        nombrePlato: 'Retirado',
+        moneda: 'usd' as const,
+        precio: 2,
+        precioUsd: 2,
+        precioBs: null,
+        cantidad: 2,
+      },
+    ];
+    expect(() =>
+      editarPedido(
+        'cocina',
+        actuales,
+        [{ itemId: 'i9', platoId: 'a', cantidad: 3, nota: '' }],
+        platos,
+        '',
+        '',
+      ),
+    ).toThrow(ConflictError);
     const p = editarPedido(
       'cocina',
       [
@@ -305,7 +348,7 @@ describe('editarPedido', () => {
           precio: 2,
           precioUsd: 2,
           precioBs: null,
-          cantidad: 1,
+          cantidad: 2,
         },
       ],
       [{ itemId: 'i9', platoId: 'a', cantidad: 2, nota: '' }],

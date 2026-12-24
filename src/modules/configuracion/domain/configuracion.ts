@@ -44,10 +44,11 @@ export interface PerfilTv {
   segundosPorPantalla: number;
   /**
    * Secciones que muestra ESTA pantalla (ej. tv1 comidas, tv2 bebidas).
-   * Vacío = todas (compatibilidad con perfiles guardados antes de esto).
-   * Los ids de sección son estables entre guardados.
+   * null = sin selección, muestra TODAS; [] = ninguna, explícito (desmarcar
+   * la última NO invierte a todas); [ids] = solo esas. Los ids de sección
+   * son estables entre guardados.
    */
-  seccionIds: string[];
+  seccionIds: string[] | null;
 }
 
 export interface Cartelera {
@@ -74,7 +75,10 @@ export interface GuardarCarteleraInput {
   mostrarPrecios?: boolean;
   incluirPedidosListos?: boolean;
   segundosPorPantalla?: number;
-  perfiles?: Array<Omit<PerfilTv, 'seccionIds'> & { seccionIds?: string[] }>;
+  perfiles?: Array<
+    Omit<PerfilTv, 'seccionIds'> & { seccionIds?: string[] | null }
+  >;
+  /* seccionIds ausente en un perfil = conserva su selección; null = todas; [] = ninguna. */
   secciones: SeccionCartelera[];
 }
 
@@ -104,13 +108,13 @@ export function perfilesPorDefecto(raiz: AjustesTv): PerfilTv[] {
   /* ajustesRaiz recorta campos ajenos si llega la cartelera completa. */
   const ajustes = ajustesRaiz(raiz);
   return [
-    { id: 'tv1', nombre: 'TV 1', ...ajustes, seccionIds: [] },
+    { id: 'tv1', nombre: 'TV 1', ...ajustes, seccionIds: null },
     {
       id: 'tv2',
       nombre: 'TV 2',
       ...ajustes,
       plantilla: 'menu',
-      seccionIds: [],
+      seccionIds: null,
     },
   ];
 }
@@ -168,15 +172,20 @@ export function normalizarPerfiles(
           segundos <= 120
             ? segundos
             : defecto.segundosPorPantalla,
+        /* Legado: [] guardado antes de distinguir significaba «todas» y
+           pasa a null; [] solo es «ninguna» si el guardado nuevo lo marcó
+           con seleccionExplicita (ver repositorio). null/ausente = todas. */
         seccionIds: Array.isArray(crudo.seccionIds)
-          ? [
-              ...new Set(
-                crudo.seccionIds.filter(
-                  (x): x is string => typeof x === 'string' && x.length > 0,
+          ? crudo.seccionIds.length === 0 && crudo.seleccionExplicita !== true
+            ? null
+            : [
+                ...new Set(
+                  crudo.seccionIds.filter(
+                    (x): x is string => typeof x === 'string' && x.length > 0,
+                  ),
                 ),
-              ),
-            ].slice(0, 30)
-          : [],
+              ].slice(0, 30)
+          : null,
       };
     })
     .map((perfil) =>
@@ -194,7 +203,8 @@ export function normalizarPerfiles(
 export function fundirPerfiles(
   actuales: PerfilTv[],
   entrantes:
-    Array<Omit<PerfilTv, 'seccionIds'> & { seccionIds?: string[] }> | undefined,
+    | Array<Omit<PerfilTv, 'seccionIds'> & { seccionIds?: string[] | null }>
+    | undefined,
   raizEntrante: Partial<AjustesTv>,
 ): PerfilTv[] {
   const porId = new Map(actuales.map((p) => [p.id, { ...p }]));
@@ -216,10 +226,13 @@ export function fundirPerfiles(
       porId.set(p.id, {
         ...p,
         nombre: p.nombre.trim(),
-        /* Cliente viejo sin seccionIds: conserva la selección actual. */
-        seccionIds: p.seccionIds
-          ? [...new Set(p.seccionIds)]
-          : porId.get(p.id)!.seccionIds,
+        /* Ausente = conserva la selección; null = todas; [] = ninguna. */
+        seccionIds:
+          p.seccionIds === undefined
+            ? porId.get(p.id)!.seccionIds
+            : p.seccionIds === null
+              ? null
+              : [...new Set(p.seccionIds)],
       });
     }
   }
@@ -244,9 +257,10 @@ export function fundirPerfiles(
         perfil: p.id,
       });
     if (
-      !Array.isArray(p.seccionIds) ||
-      p.seccionIds.length > 30 ||
-      p.seccionIds.some((x) => typeof x !== 'string' || !x)
+      p.seccionIds !== null &&
+      (!Array.isArray(p.seccionIds) ||
+        p.seccionIds.length > 30 ||
+        p.seccionIds.some((x) => typeof x !== 'string' || !x))
     )
       throw new InvalidInputError(
         `seccionIds del perfil ${p.id} no es válido`,

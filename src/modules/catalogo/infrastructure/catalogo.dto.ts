@@ -152,14 +152,21 @@ export class ActualizarPlatoDto {
   orden?: number;
 
   /**
-   * Stock opcional: no enviar = sin cambio; null = desactivar el control;
-   * un entero >= 0 fija la cantidad (queda movimiento «ajuste»).
+   * Stock: en PATCH NO se aplica salvo `actualizarStock: true` explícito
+   * (la ficha lo manda siempre y un valor viejo revertía ventas/ajustes
+   * concurrentes). Con el flag: null desactiva el control y un entero
+   * fija la cantidad dejando movimiento «ajuste». Para el día a día está
+   * POST /platos/:id/stock/ajuste (delta con motivo).
    */
   @IsOptional()
   @IsInt()
   @Min(0)
   @Max(1_000_000)
   stockCantidad?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  actualizarStock?: boolean;
 
   /** Solo con true explícito se acepta precio 0 (plato de cortesía). */
   @IsOptional()

@@ -74,7 +74,13 @@ export class CatalogoService {
     cambios: Partial<NuevoPlato>,
     permitirPrecioCero = false,
     usuarioId?: string,
+    actualizarStock = false,
   ): Promise<Plato> {
+    /* Sin flag explícito el PATCH no toca el stock: la ficha manda el
+       valor que leyó al abrir y aplicarlo revertía ventas y ajustes
+       hechos mientras tanto (auditoría 2026-12-24). Con flag, el
+       repositorio fija el absoluto y deja movimiento «ajuste». */
+    if (!actualizarStock) cambios = { ...cambios, stockCantidad: undefined };
     validarStock(cambios.stockCantidad);
     if (cambios.categoriaId) await this.exigirCategoria(cambios.categoriaId);
     if (cambios.precioUsd !== undefined || cambios.moneda !== undefined) {

@@ -102,12 +102,13 @@ export class PlatosController {
     @Body() dto: ActualizarPlatoDto,
     @CurrentUser() sesion: SesionActual,
   ) {
-    const { permitirPrecioCero, ...cambios } = dto;
+    const { permitirPrecioCero, actualizarStock, ...cambios } = dto;
     return this.catalogo.actualizarPlato(
       id,
       cambios,
       permitirPrecioCero,
       sesion.usuarioId,
+      actualizarStock ?? false,
     );
   }
 

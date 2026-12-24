@@ -13,7 +13,6 @@ import {
   fundirPerfiles,
   type GuardarCarteleraInput,
   type InventarioSistema,
-  normalizarPerfiles,
   PERFILES_TV,
   type PerfilTvId,
   type ResultadoLimpieza,
@@ -35,19 +34,16 @@ export class ConfiguracionService {
 
   /**
    * Borra platos, ventas y cierres de prueba; deja categorías y el resto.
-   * REACTIVADO TEMPORALMENTE (2026-12-20, orden de Elis): el sistema aún
-   * está en pruebas y toca la limpieza completa sin tocar el VPS, así que
-   * la guarda queda activada por defecto (solo ALLOW_DATA_RESET=false la
-   * apaga). Siguen exigidos permiso `usuarios`, confirmación escrita y
-   * auditoría en log. TRAS LA LIMPIEZA se revierte con otro PR a la guarda
-   * dura de la auditoría (deshabilitado por defecto).
+   * Guarda dura (auditoría 2026-12-24): deshabilitado por defecto en todo
+   * entorno; solo ALLOW_DATA_RESET=true exacto lo habilita. Siguen
+   * exigidos permiso `usuarios`, confirmación escrita y auditoría en log.
    */
   async reiniciarDatosPrueba(usuarioId: string): Promise<ResultadoReinicio> {
     const habilitado =
-      this.config?.get('ALLOW_DATA_RESET', { infer: true }) !== 'false';
+      this.config?.get('ALLOW_DATA_RESET', { infer: true }) === 'true';
     if (!habilitado) {
       this.logger.warn(
-        `Reinicio de datos RECHAZADO (ALLOW_DATA_RESET=false); usuario=${usuarioId}`,
+        `Reinicio de datos RECHAZADO (ALLOW_DATA_RESET no es true); usuario=${usuarioId}`,
       );
       throw new ForbiddenError(
         'El reinicio de datos está deshabilitado en este servidor (ALLOW_DATA_RESET). ' +
@@ -74,10 +70,10 @@ export class ConfiguracionService {
   }
   async limpiarPruebas(usuarioId: string): Promise<ResultadoLimpieza> {
     const habilitado =
-      this.config?.get('ALLOW_DATA_RESET', { infer: true }) !== 'false';
+      this.config?.get('ALLOW_DATA_RESET', { infer: true }) === 'true';
     if (!habilitado) {
       this.logger.warn(
-        `Limpieza de pruebas RECHAZADA (ALLOW_DATA_RESET=false); usuario=${usuarioId}`,
+        `Limpieza de pruebas RECHAZADA (ALLOW_DATA_RESET no es true); usuario=${usuarioId}`,
       );
       throw new ForbiddenError(
         'La limpieza de pruebas está deshabilitada en este servidor (ALLOW_DATA_RESET).',
@@ -115,7 +111,7 @@ export class ConfiguracionService {
   async guardarCartelera(entrada: GuardarCarteleraInput): Promise<Cartelera> {
     const actual = await this.repo.cartelera();
     const perfiles = fundirPerfiles(
-      normalizarPerfiles(actual.perfiles, actual),
+      actual.perfiles,
       entrada.perfiles,
       definidos({
         plantilla: entrada.plantilla,
@@ -125,13 +121,17 @@ export class ConfiguracionService {
         segundosPorPantalla: entrada.segundosPorPantalla,
       }),
     );
-    /* Poda de secciones borradas: solo si la entrada trae ids (cliente
-       nuevo); un cliente viejo sin ids no debe borrar la selección. */
-    const idsEntrada = new Set(
-      entrada.secciones.map((sec) => sec.id).filter(Boolean),
-    );
-    if (idsEntrada.size > 0)
-      for (const p of perfiles)
+    /* Ids estables aunque el cliente no los mande: una sección sin id
+       hereda el de la actual con el mismo título (o, si renombró, el de
+       su misma posición), para que la selección por perfil no se pierda
+       en silencio al guardar. Ids explícitos repetidos se rechazan. */
+    const secciones = resolverIdsSecciones(actual.secciones, entrada.secciones);
+    entrada = { ...entrada, secciones };
+    /* Poda de secciones borradas: la selección queda en [] (ninguna),
+       nunca se invierte a «todas». null (todas) no se toca. */
+    const idsEntrada = new Set(secciones.map((sec) => sec.id));
+    for (const p of perfiles)
+      if (p.seccionIds !== null)
         p.seccionIds = p.seccionIds.filter((id) => idsEntrada.has(id));
     const cartelera = carteleraConPerfiles(
       entrada.tvActiva,
@@ -149,7 +149,7 @@ export class ConfiguracionService {
    * Vista pública de la TV del local (sin login). `perfil` elige la
    * pantalla (tv1|tv2); sin parámetro, tv1. Plantilla/título/precios/
    * pedidos/rotación y las secciones mostradas salen del perfil elegido
-   * (seccionIds vacío = todas).
+   * (seccionIds null = todas; [] = ninguna).
    */
   async vistaTv(perfilId?: string): Promise<VistaTv> {
     if (
@@ -165,9 +165,7 @@ export class ConfiguracionService {
       this.repo.negocio(),
       this.repo.cartelera(),
     ]);
-    const perfil = normalizarPerfiles(cartelera.perfiles, cartelera).find(
-      (p) => p.id === id,
-    )!;
+    const perfil = cartelera.perfiles.find((p) => p.id === id)!;
     if (!cartelera.tvActiva)
       return { activa: false, nombreNegocio: negocio.nombreNegocio, perfil };
 
@@ -201,15 +199,49 @@ export class ConfiguracionService {
 }
 
 /**
- * Secciones de un perfil: vacío = todas. Si la selección quedó huérfana
- * (ningún id existe ya, p. ej. guardado de un cliente viejo que regeneró
- * los ids), se muestran todas antes que una pantalla en blanco.
+ * Secciones de un perfil: null = todas (sin selección), [] = ninguna
+ * (explícito) y [ids] = solo esas que existan. Sin fallback a «todas»:
+ * una selección huérfana muestra ninguna, no invierte la pantalla.
  */
 function filtrarSecciones<T extends { id: string }>(
   secciones: T[],
-  seccionIds: string[],
+  seccionIds: string[] | null,
 ): T[] {
-  if (seccionIds.length === 0) return secciones;
-  const elegidas = secciones.filter((sec) => seccionIds.includes(sec.id));
-  return elegidas.length > 0 ? elegidas : secciones;
+  if (seccionIds === null) return secciones;
+  return secciones.filter((sec) => seccionIds.includes(sec.id));
+}
+
+/** Asigna ids estables a las secciones entrantes que no traen id. */
+function resolverIdsSecciones(
+  actuales: { id?: string; titulo: string }[],
+  entrantes: { id?: string; titulo: string; platoIds: string[] }[],
+): { id?: string; titulo: string; platoIds: string[] }[] {
+  const usados = new Set<string>();
+  for (const s of entrantes) {
+    if (!s.id) continue;
+    if (usados.has(s.id))
+      throw new InvalidInputError(`La sección ${s.id} viene repetida`, {
+        seccionId: s.id,
+      });
+    usados.add(s.id);
+  }
+  const libres = new Map(
+    actuales
+      .filter(
+        (s): s is { id: string; titulo: string } => !!s.id && !usados.has(s.id),
+      )
+      .map((s) => [s.id, s]),
+  );
+  return entrantes.map((s, i) => {
+    if (s.id) return s;
+    const porTitulo = [...libres.values()].find(
+      (a) => a.titulo.trim().toLowerCase() === s.titulo.trim().toLowerCase(),
+    );
+    const idPosicional = actuales[i]?.id;
+    const posicional = idPosicional ? libres.get(idPosicional) : undefined;
+    const heredada = porTitulo ?? posicional;
+    if (!heredada) return s;
+    libres.delete(heredada.id);
+    return { ...s, id: heredada.id };
+  });
 }

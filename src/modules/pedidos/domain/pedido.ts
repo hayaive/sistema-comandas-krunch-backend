@@ -120,6 +120,43 @@ export interface PedidoVista {
 }
 
 /**
+ * Totales de una línea en ambas monedas, coherentes por cantidad: la
+ * moneda ancla manda exacta (3 × Bs 1.000 = Bs 3.000) y la otra se
+ * convierte sobre el TOTAL de la línea, no sumando el unitario redondeado
+ * (3 × $1,06 = $3,18 descuadraba contra Bs 3.000 / 939 = $3,19: vuelto
+ * fantasma de un centavo o rechazo al cobrar en Bs).
+ */
+export function totalesLinea(
+  moneda: MonedaPrecio,
+  precio: number,
+  precioUsd: number,
+  precioBs: number | null,
+  cantidad: number,
+  tasaBcv: number | null,
+): { usdCentavos: number; bsCentavos: number | null } {
+  if (moneda === 'bs') {
+    const bsCentavos = aCentavos(precio) * cantidad;
+    return {
+      bsCentavos,
+      usdCentavos:
+        tasaBcv !== null && tasaBcv > 0
+          ? aCentavos(bsAUsd(deCentavos(bsCentavos), tasaBcv))
+          : aCentavos(precioUsd) * cantidad,
+    };
+  }
+  const usdCentavos = aCentavos(precioUsd) * cantidad;
+  return {
+    usdCentavos,
+    bsCentavos:
+      tasaBcv !== null && tasaBcv > 0
+        ? aCentavos(usdABs(deCentavos(usdCentavos), tasaBcv))
+        : precioBs === null
+          ? null
+          : aCentavos(precioBs) * cantidad,
+  };
+}
+
+/**
  * Arma el pedido a partir del carrito: copia nombre y precio de cada plato,
  * calcula el total en centavos y deduce el tipo (con referencia = «para llevar»,
  * igual que actions.ts). El correlativo lo asigna la base al insertar.
@@ -170,9 +207,16 @@ export function armarPedido(
       tasaBcv,
       plato.nombre,
     );
-    totalCentavos += aCentavos(eq.precioUsd) * l.cantidad;
-    if (eq.precioBs !== null)
-      totalBsCentavos += aCentavos(eq.precioBs) * l.cantidad;
+    const linea = totalesLinea(
+      plato.moneda,
+      plato.precioUsd,
+      eq.precioUsd,
+      eq.precioBs,
+      l.cantidad,
+      tasaBcv,
+    );
+    totalCentavos += linea.usdCentavos;
+    if (linea.bsCentavos !== null) totalBsCentavos += linea.bsCentavos;
     return {
       platoId: plato.id,
       nombrePlato: plato.nombre,
@@ -306,6 +350,7 @@ export function editarPedido(
      (vendidos antes de guardar equivalentes): la del pedido original y,
      si no la hay, la vigente. Sin tasa no se inventa: totalBs queda null. */
   const tasaSnapshot = tasaOriginal ?? tasaBcv;
+  const platoPorId = new Map(platos.map((p) => [p.id, p]));
   let n = 0;
   let totalCentavos = 0;
   let totalBsCentavos = 0;
@@ -325,6 +370,18 @@ export function editarPedido(
           `El item ${l.itemId} es de otro plato: para cambiarlo, quítalo y agrega uno nuevo`,
         );
       usados.add(l.itemId);
+      /* Subir la cantidad exige plato vivo y disponible: si se borró
+         (platoId null o ya no está) o se desactivó, no se vende más de
+         él editando un pedido vivo. Mantener/bajar sí se puede. */
+      if (l.cantidad > actual.cantidad) {
+        const plato =
+          actual.platoId !== null ? platoPorId.get(actual.platoId) : undefined;
+        if (!plato || !plato.disponible)
+          throw new ConflictError(
+            `«${actual.nombrePlato}» ya no está disponible: no se puede subir su cantidad en este pedido`,
+            { platoId: actual.platoId },
+          );
+      }
       item = {
         id: actual.id,
         platoId: actual.platoId,
@@ -345,9 +402,18 @@ export function editarPedido(
         nota: l.nota.trim(),
       };
     }
-    totalCentavos += aCentavos(item.precioUsd) * item.cantidad;
-    if (item.precioBs !== null)
-      totalBsCentavos += aCentavos(item.precioBs) * item.cantidad;
+    /* Tasa de la línea: los items nuevos convierten con la vigente; los
+       existentes conservan la snapshot del pedido original. */
+    const linea = totalesLinea(
+      item.moneda,
+      item.precio,
+      item.precioUsd,
+      item.precioBs,
+      item.cantidad,
+      l.itemId ? tasaSnapshot : tasaBcv,
+    );
+    totalCentavos += linea.usdCentavos;
+    if (linea.bsCentavos !== null) totalBsCentavos += linea.bsCentavos;
     else bsCompleto = false;
     return item;
   });
