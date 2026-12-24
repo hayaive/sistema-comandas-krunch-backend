@@ -34,6 +34,21 @@ export interface PlatoVendible {
   precioUsd: number;
   moneda: MonedaPrecio;
   disponible: boolean;
+  /** Stock opcional: null = sin control; 0 = agotado. */
+  stockCantidad: number | null;
+}
+
+/** 409 de stock insuficiente (mismo texto en el chequeo previo y en la transacción). */
+export function errorStockInsuficiente(
+  platoId: string,
+  nombre: string,
+  stockCantidad: number,
+  solicitado: number,
+): ConflictError {
+  return new ConflictError(
+    `Stock insuficiente de «${nombre}»: quedan ${stockCantidad} y se pidieron ${solicitado}`,
+    { platoId, stockCantidad, solicitado },
+  );
 }
 
 /** Item con la copia del nombre y el precio al momento de vender (§9). */
@@ -119,6 +134,29 @@ export function armarPedido(
   if (lineas.length === 0)
     throw new InvalidInputError('El pedido no tiene platos');
   const porId = new Map(platos.map((p) => [p.id, p]));
+  /* Chequeo previo de stock con las líneas del mismo plato sumadas; el
+     descuento atómico de la transacción es la red contra carreras. */
+  const pedidosPorPlato = new Map<string, number>();
+  for (const l of lineas)
+    pedidosPorPlato.set(
+      l.platoId,
+      (pedidosPorPlato.get(l.platoId) ?? 0) + l.cantidad,
+    );
+  for (const [platoId, cantidad] of pedidosPorPlato) {
+    const plato = porId.get(platoId);
+    if (
+      plato &&
+      plato.disponible &&
+      plato.stockCantidad !== null &&
+      cantidad > plato.stockCantidad
+    )
+      throw errorStockInsuficiente(
+        plato.id,
+        plato.nombre,
+        plato.stockCantidad,
+        cantidad,
+      );
+  }
   let totalCentavos = 0;
   let totalBsCentavos = 0;
   const items = lineas.map((l): ItemNuevo => {
@@ -213,6 +251,8 @@ export interface ItemActual {
   precio: number;
   precioUsd: number;
   precioBs: number | null;
+  /** Cantidad actual: la edición mueve el stock por la diferencia neta. */
+  cantidad: number;
 }
 
 export interface PedidoEditado extends Omit<PedidoNuevo, 'items'> {
@@ -249,8 +289,17 @@ export function editarPedido(
   const porItem = new Map(actuales.map((i) => [i.id, i]));
   const usados = new Set<string>();
   const nuevos = lineas.filter((l) => !l.itemId);
+  /* Sin chequeo previo de stock en las líneas nuevas: manda la diferencia
+     neta del pedido completo (quitar 2 y agregar 3 del mismo plato solo
+     descuenta 1), y esa la aplica atómica la transacción. */
   const base = nuevos.length
-    ? armarPedido(nuevos, platos, referencia, notaGeneral, tasaBcv).items
+    ? armarPedido(
+        nuevos,
+        platos.map((p) => ({ ...p, stockCantidad: null })),
+        referencia,
+        notaGeneral,
+        tasaBcv,
+      ).items
     : [];
   /* Tasa snapshot para completar el precioBs de items que no lo traen
      (vendidos antes de guardar equivalentes): la del pedido original y,

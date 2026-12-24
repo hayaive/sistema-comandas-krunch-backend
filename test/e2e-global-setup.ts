@@ -9,6 +9,7 @@ import { NumerosSecuenciales1765900000000 } from '../src/database/migrations/176
 import { MonedaPlato1766000000000 } from '../src/database/migrations/1766000000000-MonedaPlato';
 import { VueltoCobro1766100000000 } from '../src/database/migrations/1766100000000-VueltoCobro';
 import { IdempotenciaPedido1766200000000 } from '../src/database/migrations/1766200000000-IdempotenciaPedido';
+import { PerfilesTvStock1766300000000 } from '../src/database/migrations/1766300000000-PerfilesTvStock';
 import { runSeed } from '../src/database/run-seed';
 import { cargarEnvDePrueba, E2E_ADMIN } from './e2e-env';
 
@@ -33,6 +34,7 @@ export default async function globalSetup(): Promise<void> {
       MonedaPlato1766000000000,
       VueltoCobro1766100000000,
       IdempotenciaPedido1766200000000,
+      PerfilesTvStock1766300000000,
     ],
   });
   await ds.initialize();

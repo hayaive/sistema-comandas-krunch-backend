@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   CurrentUser,
@@ -78,10 +78,13 @@ export class ConfiguracionController {
     return this.config.limpiarPruebas(sesion.usuarioId);
   }
 
-  /** Pantalla TV del local: pública, sin login. */
+  /**
+   * Pantalla TV del local: pública, sin login. `?perfil=tv1|tv2` elige la
+   * pantalla; sin parámetro responde tv1 (compatibilidad).
+   */
   @Public()
   @Get('tv')
-  vistaTv() {
-    return this.config.vistaTv();
+  vistaTv(@Query('perfil') perfil?: string) {
+    return this.config.vistaTv(perfil);
   }
 }

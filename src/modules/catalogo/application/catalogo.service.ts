@@ -9,6 +9,7 @@ import type {
   Categoria,
   FiltroPlatos,
   FotoPlato,
+  MovimientoStock,
   NuevaCategoria,
   NuevoPlato,
   Plato,
@@ -60,17 +61,21 @@ export class CatalogoService {
   async crearPlato(
     datos: NuevoPlato,
     permitirPrecioCero = false,
+    usuarioId?: string,
   ): Promise<Plato> {
     await this.exigirCategoria(datos.categoriaId);
     await this.validarPrecio(datos.precioUsd, datos.moneda, permitirPrecioCero);
-    return this.repo.crearPlato(datos);
+    validarStock(datos.stockCantidad);
+    return this.repo.crearPlato(datos, usuarioId);
   }
 
   async actualizarPlato(
     id: string,
     cambios: Partial<NuevoPlato>,
     permitirPrecioCero = false,
+    usuarioId?: string,
   ): Promise<Plato> {
+    validarStock(cambios.stockCantidad);
     if (cambios.categoriaId) await this.exigirCategoria(cambios.categoriaId);
     if (cambios.precioUsd !== undefined || cambios.moneda !== undefined) {
       const actual = encontrado(
@@ -84,7 +89,40 @@ export class CatalogoService {
       );
     }
     return encontrado(
-      await this.repo.actualizarPlato(id, cambios),
+      await this.repo.actualizarPlato(id, cambios, usuarioId),
+      'Plato no encontrado',
+    );
+  }
+
+  /**
+   * Ajuste manual de stock (permiso «platos» en el controlador): delta con
+   * signo y motivo; nunca deja el saldo negativo (409) ni ajusta un plato
+   * sin control (409: primero se activa en su ficha).
+   */
+  async ajustarStock(
+    id: string,
+    delta: number,
+    motivo: string,
+    usuarioId: string,
+  ): Promise<Plato & { movimiento: MovimientoStock }> {
+    if (!Number.isInteger(delta) || delta === 0)
+      throw new InvalidInputError(
+        'El ajuste de stock necesita un delta entero distinto de cero',
+      );
+    const texto = motivo.trim();
+    if (!texto)
+      throw new InvalidInputError('El motivo del ajuste es obligatorio');
+    const r = encontrado(
+      await this.repo.ajustarStock(id, delta, texto, usuarioId),
+      'Plato no encontrado',
+    );
+    return { ...r.plato, movimiento: r.movimiento };
+  }
+
+  /** Últimos 50 movimientos de stock del plato, recientes primero. */
+  async historialStock(id: string): Promise<MovimientoStock[]> {
+    return encontrado(
+      await this.repo.historialStock(id, 50),
       'Plato no encontrado',
     );
   }
@@ -141,4 +179,13 @@ export class CatalogoService {
   async fotoPlato(id: string): Promise<FotoPlato> {
     return encontrado(await this.repo.fotoPlato(id), 'Foto no encontrada');
   }
+}
+
+/** Stock opcional: null/undefined = sin control; si viene, entero >= 0. */
+function validarStock(stockCantidad: number | null | undefined): void {
+  if (stockCantidad === undefined || stockCantidad === null) return;
+  if (!Number.isInteger(stockCantidad) || stockCantidad < 0)
+    throw new InvalidInputError(
+      'El stock debe ser un entero mayor o igual que cero, o null para no controlarlo',
+    );
 }

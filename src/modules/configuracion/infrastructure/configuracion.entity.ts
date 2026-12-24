@@ -1,5 +1,5 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
-import type { AnchoTicket, Plantilla } from '../domain/configuracion';
+import type { AnchoTicket, PerfilTv, Plantilla } from '../domain/configuracion';
 
 /** Fila única: `id boolean PK CHECK (id)`. Se lee con findOneByOrFail({ id: true }). */
 @Entity('configuracion')
@@ -36,4 +36,9 @@ export class ConfiguracionEntity {
 
   @Column({ name: 'cartelera_segundos_por_pantalla', type: 'int' })
   segundosPorPantalla: number;
+
+  /* Perfiles TV (tv1/tv2) en jsonb; las columnas cartelera_* de arriba son
+     el espejo de compatibilidad de tv1. */
+  @Column({ name: 'cartelera_perfiles', type: 'jsonb' })
+  perfiles: PerfilTv[];
 }

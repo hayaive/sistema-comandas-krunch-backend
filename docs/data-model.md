@@ -89,7 +89,8 @@ El `ON CONFLICT ... DO UPDATE` bloquea la fila y suma sobre el valor vigente, as
 | Tabla | Notas |
 |---|---|
 | `categorias` | `nombre` único sin distinguir mayúsculas, `orden`. |
-| `platos` | `categoria_id` RESTRICT, `precio_usd >= 0`, `disponible`, `en_tv`, `orden`. Si un plato se creó por error se puede borrar: sus items vendidos quedan con `plato_id = NULL`, pero conservan la copia del nombre y del precio. |
+| `platos` | `categoria_id` RESTRICT, `precio_usd >= 0`, `disponible`, `en_tv`, `orden`, `stock_cantidad` (null = sin control de stock; entero ≥ 0 = control activo, 0 = agotado). Si un plato se creó por error se puede borrar: sus items vendidos quedan con `plato_id = NULL`, pero conservan la copia del nombre y del precio. |
+| `stock_movimientos` | Historial de stock por plato: `delta` con signo, `saldo_resultante`, `motivo` (`venta`, `anulacion`, `edicion`, `inicial`, `ajuste` o el texto del ajuste manual), `pedido_id`/`usuario_id` (SET NULL) y `numero` identity para ordenar el historial. `plato_id` CASCADE: borrar el plato borra su historial. |
 | `metodos_pago` | `clave` única, `moneda in ('usd','bs')`, `activo`, `orden`. Se configuran desde la UI y se desactivan, no se borran. |
 
 ### Tasa BCV
@@ -156,6 +157,8 @@ Los pedidos anulados no suman, aunque se hubieran cobrado, porque se filtra `est
 
 - `configuracion` es una **fila única** (`id boolean PK CHECK (id)`) con columnas tipadas: `nombre_negocio`, `datos_ticket`, `ticket_ancho_mm in (58,80)`, `zona_horaria`, `tv_activa` y `cartelera_*` (plantilla, título, mostrar precios, incluir pedidos listos, segundos por pantalla entre 3 y 120). Sustituye al clave/valor jsonb del borrador para que cada valor tenga su tipo y su CHECK. `jornada_actual`, `tasa_bcv` y `tv_destacado_plato_id` ya no están aquí: las dos primeras se derivan de otras tablas y la tercera es histórica (la reemplazó la cartelera).
 - `cartelera_secciones (id, titulo, orden)` y `cartelera_seccion_platos (seccion_id, plato_id, orden)`, con PK compuesta y CASCADE en ambos lados. Son tablas en lugar de un arreglo jsonb de ids, para que borrar un plato no deje ids colgando en la TV.
+- **Perfiles TV** (migración `1766300000000-PerfilesTvStock`): `configuracion.cartelera_perfiles` jsonb con dos perfiles (`tv1`/`tv2`: nombre, plantilla, título, mostrar precios, incluir pedidos listos, segundos por pantalla 3–120). Las columnas `cartelera_*` quedan como espejo de compatibilidad de `tv1` (la raíz manda al leer tv1); las secciones son compartidas por ambas pantallas. La migración rellena tv1 desde la raíz actual y tv2 nace `menu`.
+- **Stock opcional** (misma migración): vender descuenta con `UPDATE platos SET stock_cantidad = stock_cantidad - $n WHERE id = $1 AND stock_cantidad >= $n` dentro de la transacción del pedido (0 filas con control activo = 409 y rollback completo); anular devuelve, editar mueve la diferencia neta por plato y cada movimiento deja su fila en `stock_movimientos`. El reintento idempotente devuelve el pedido previo sin descontar de nuevo.
 - En TypeORM, `configuracion` se lee con `findOneByOrFail({ id: true })`.
 
 ## Índices

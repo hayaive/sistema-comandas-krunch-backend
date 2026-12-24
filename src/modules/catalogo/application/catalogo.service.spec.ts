@@ -18,6 +18,13 @@ function setup(tasa: number | null = 939) {
     actualizarPlato: jest.fn((id: string, c: unknown) =>
       Promise.resolve({ id, ...(c as object) }),
     ),
+    ajustarStock: jest.fn((id: string, delta: number, motivo: string) =>
+      Promise.resolve({
+        plato: { id, stockCantidad: 10 + delta, agotadoPorStock: false },
+        movimiento: { id: 'm1', platoId: id, delta, motivo },
+      }),
+    ),
+    historialStock: jest.fn().mockResolvedValue([{ id: 'm1' }]),
   };
   return {
     repo,
@@ -34,6 +41,7 @@ const plato = {
   disponible: true,
   enTv: true,
   orden: 0,
+  stockCantidad: null,
 };
 
 describe('CatalogoService · validación de precio', () => {
@@ -68,5 +76,52 @@ describe('CatalogoService · validación de precio', () => {
     await expect(
       service.actualizarPlato('p1', { precioUsd: 0 }, true),
     ).resolves.toBeDefined();
+  });
+});
+
+describe('CatalogoService · stock opcional', () => {
+  it('stock negativo o no entero se rechaza al crear y editar; null y 0 valen', async () => {
+    const { service, repo } = setup();
+    await expect(
+      service.crearPlato({ ...plato, stockCantidad: -1 }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      service.crearPlato({ ...plato, stockCantidad: 1.5 }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    expect(repo.crearPlato).not.toHaveBeenCalled();
+    await service.crearPlato({ ...plato, stockCantidad: 0 });
+    await service.crearPlato({ ...plato, stockCantidad: null });
+    await expect(
+      service.actualizarPlato('p1', { stockCantidad: -2 }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await service.actualizarPlato('p1', { stockCantidad: null });
+  });
+
+  it('ajuste: delta 0 o motivo vacío se rechaza; válido devuelve plato + movimiento', async () => {
+    const { service, repo } = setup();
+    await expect(
+      service.ajustarStock('p1', 0, 'conteo', 'u1'),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      service.ajustarStock('p1', 5, '  ', 'u1'),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    expect(repo.ajustarStock).not.toHaveBeenCalled();
+    const r = await service.ajustarStock('p1', 5, ' llegó mercancía ', 'u1');
+    expect(repo.ajustarStock).toHaveBeenCalledWith(
+      'p1',
+      5,
+      'llegó mercancía',
+      'u1',
+    );
+    expect(r).toMatchObject({
+      stockCantidad: 15,
+      movimiento: { delta: 5, motivo: 'llegó mercancía' },
+    });
+  });
+
+  it('historial pide los últimos 50', async () => {
+    const { service, repo } = setup();
+    await expect(service.historialStock('p1')).resolves.toHaveLength(1);
+    expect(repo.historialStock).toHaveBeenCalledWith('p1', 50);
   });
 });

@@ -3,6 +3,12 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · Versionado: [SemVer](https://semver.org/lang/es/).
 Para publicar una versión: `npm version patch|minor|major --no-git-tag-version` y añade su entrada aquí.
 
+## [1.14.0] - 2026-12-24
+### Añadido
+- **Perfiles TV (dos pantallas)**: la cartelera guarda `perfiles` (`tv1`/`tv2`, cada uno con nombre, plantilla, título, mostrar precios, incluir pedidos listos y segundos por pantalla ≥ 3) en `configuracion.cartelera_perfiles` jsonb. `GET /tv?perfil=tv1|tv2` responde el perfil elegido + las secciones compartidas (sin parámetro, tv1; perfil desconocido → 400). `PUT /cartelera` acepta `perfiles` y/o los campos raíz de siempre: la raíz es el espejo de compatibilidad de tv1, lo no enviado conserva su valor y `segundosPorPantalla < 3` se rechaza. `GET /cartelera` devuelve raíz + `perfiles` + secciones.
+- **Stock opcional por plato**: `platos.stock_cantidad` (null = sin control; entero ≥ 0 = control activo, 0 = agotado). Crear/editar plato acepta `stockCantidad` nullable y la respuesta trae `stockCantidad` + `agotadoPorStock`. Historial en `stock_movimientos` (delta, saldo resultante, motivo, pedido, usuario): `POST /platos/:id/stock/ajuste` `{delta, motivo}` (permiso `platos`, nunca deja saldo negativo, 409 sin control o insuficiente) y `GET /platos/:id/stock/historial` (últimos 50, permiso `platos`). Crear un pedido descuenta atómico en su transacción (409 si no alcanza, motivo `venta`); anular devuelve (`anulacion`), editar mueve la diferencia neta (`edicion`) y el reintento idempotente no descuenta dos veces. En `GET /tv` un plato con stock 0 sale `disponible: false` con `stockCantidad`/`agotadoPorStock` en el payload.
+- Migración `PerfilesTvStock1766300000000` (**exige `npm run migration:run` al desplegar**): backfill de perfiles desde la cartelera actual (tv1 conserva los ajustes de siempre —`grid` en base nueva— y tv2 nace `menu`), columna de stock sin backfill (todo plato sigue sin control) y tabla de movimientos.
+
 ## [1.13.2] - 2026-12-20
 ### Cambiado (temporal)
 - **Reinicio/limpieza reactivados por defecto** para la limpieza completa de pruebas sin tocar el VPS (orden de Elis): la guarda `ALLOW_DATA_RESET` pasa a activada salvo `false` explícito. Siguen exigidos permiso `usuarios`, confirmación escrita (`REINICIAR`/`LIMPIAR`) y auditoría en log. **Tras la limpieza se revierte con otro PR** a la guarda dura de la auditoría (deshabilitado por defecto).

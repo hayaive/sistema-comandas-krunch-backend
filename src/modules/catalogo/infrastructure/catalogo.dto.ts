@@ -96,6 +96,16 @@ export class CrearPlatoDto {
   @IsInt()
   orden: number = 0;
 
+  /**
+   * Stock opcional: sin enviar o null = sin control; un entero >= 0 lo
+   * activa con esa cantidad inicial (0 = nace agotado).
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  stockCantidad: number | null = null;
+
   /** Solo con true explícito se acepta precio 0 (plato de cortesía). */
   @IsOptional()
   @IsBoolean()
@@ -141,10 +151,34 @@ export class ActualizarPlatoDto {
   @IsInt()
   orden?: number;
 
+  /**
+   * Stock opcional: no enviar = sin cambio; null = desactivar el control;
+   * un entero >= 0 fija la cantidad (queda movimiento «ajuste»).
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  stockCantidad?: number | null;
+
   /** Solo con true explícito se acepta precio 0 (plato de cortesía). */
   @IsOptional()
   @IsBoolean()
   permitirPrecioCero?: boolean;
+}
+
+/** Ajuste manual de stock: delta con signo y motivo obligatorio. */
+export class AjusteStockDto {
+  @IsInt()
+  @Min(-1_000_000)
+  @Max(1_000_000)
+  delta: number;
+
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @Length(1, 300)
+  motivo: string;
 }
 
 export class ListarPlatosDto extends PageQueryDto {

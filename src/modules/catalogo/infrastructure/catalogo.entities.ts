@@ -47,6 +47,10 @@ export class PlatoEntity {
   @Column({ type: 'int' })
   orden: number;
 
+  /* Stock opcional: null = sin control; >= 0 = control activo. */
+  @Column({ name: 'stock_cantidad', type: 'int', nullable: true })
+  stockCantidad: number | null;
+
   @Column({
     name: 'creado_el',
     type: 'timestamptz',

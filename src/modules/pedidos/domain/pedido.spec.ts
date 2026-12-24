@@ -17,9 +17,24 @@ const platos: PlatoVendible[] = [
     precioUsd: 6.5,
     moneda: 'usd',
     disponible: true,
+    stockCantidad: null,
   },
-  { id: 'b', nombre: 'Malta', precioUsd: 0.1, moneda: 'usd', disponible: true },
-  { id: 'c', nombre: 'Alitas', precioUsd: 7, moneda: 'usd', disponible: false },
+  {
+    id: 'b',
+    nombre: 'Malta',
+    precioUsd: 0.1,
+    moneda: 'usd',
+    disponible: true,
+    stockCantidad: null,
+  },
+  {
+    id: 'c',
+    nombre: 'Alitas',
+    precioUsd: 7,
+    moneda: 'usd',
+    disponible: false,
+    stockCantidad: null,
+  },
 ];
 
 describe('armarPedido', () => {
@@ -79,6 +94,7 @@ describe('armarPedido · moneda por plato (Elis 2026-12-14)', () => {
       precioUsd: 1000,
       moneda: 'bs',
       disponible: true,
+      stockCantidad: null,
     },
     {
       id: 'usd',
@@ -86,6 +102,7 @@ describe('armarPedido · moneda por plato (Elis 2026-12-14)', () => {
       precioUsd: 1,
       moneda: 'usd',
       disponible: true,
+      stockCantidad: null,
     },
   ];
 
@@ -166,6 +183,7 @@ describe('editarPedido', () => {
       precio: 6,
       precioUsd: 6,
       precioBs: null,
+      cantidad: 1,
     },
     {
       id: 'i2',
@@ -175,6 +193,7 @@ describe('editarPedido', () => {
       precio: 0.1,
       precioUsd: 0.1,
       precioBs: null,
+      cantidad: 1,
     },
   ];
 
@@ -286,6 +305,7 @@ describe('editarPedido', () => {
           precio: 2,
           precioUsd: 2,
           precioBs: null,
+          cantidad: 1,
         },
       ],
       [{ itemId: 'i9', platoId: 'a', cantidad: 2, nota: '' }],
@@ -308,6 +328,7 @@ describe('editarPedido', () => {
             precioUsd: 4.69,
             moneda: 'bs',
             disponible: true,
+            stockCantidad: null,
           },
         ],
         'Ana',
@@ -331,6 +352,7 @@ describe('editarPedido · totalBs completo', () => {
           precio: 6,
           precioUsd: 6,
           precioBs: null,
+          cantidad: 1,
         },
       ],
       [
@@ -360,6 +382,7 @@ describe('editarPedido · totalBs completo', () => {
           precio: 6,
           precioUsd: 6,
           precioBs: 600,
+          cantidad: 1,
         },
         {
           id: 'i2',
@@ -369,6 +392,7 @@ describe('editarPedido · totalBs completo', () => {
           precio: 1,
           precioUsd: 1,
           precioBs: null,
+          cantidad: 1,
         },
       ],
       [
@@ -382,5 +406,91 @@ describe('editarPedido · totalBs completo', () => {
       null,
     );
     expect(p.totalBs).toBeNull();
+  });
+});
+
+describe('stock al armar el pedido', () => {
+  const conStock = [
+    {
+      id: 'a',
+      nombre: 'Pepito',
+      precioUsd: 6.5,
+      moneda: 'usd' as const,
+      disponible: true,
+      stockCantidad: 3,
+    },
+  ];
+
+  it('suma las líneas del mismo plato: 2 + 2 con stock 3 → 409', () => {
+    expect(() =>
+      armarPedido(
+        [
+          { platoId: 'a', cantidad: 2, nota: '' },
+          { platoId: 'a', cantidad: 2, nota: 'sin cebolla' },
+        ],
+        conStock,
+        'Ana',
+        '',
+      ),
+    ).toThrow(ConflictError);
+    try {
+      armarPedido([{ platoId: 'a', cantidad: 4, nota: '' }], conStock, '', '');
+    } catch (e) {
+      expect(e).toMatchObject({
+        details: { platoId: 'a', stockCantidad: 3, solicitado: 4 },
+      });
+    }
+  });
+
+  it('stock exacto y sin control (null) se venden', () => {
+    expect(
+      armarPedido([{ platoId: 'a', cantidad: 3, nota: '' }], conStock, '', '')
+        .items,
+    ).toHaveLength(1);
+    expect(
+      armarPedido(
+        [{ platoId: 'a', cantidad: 99, nota: '' }],
+        [{ ...conStock[0], stockCantidad: null }],
+        '',
+        '',
+      ).items,
+    ).toHaveLength(1);
+  });
+
+  it('stock 0 → 409 de stock insuficiente', () => {
+    expect(() =>
+      armarPedido(
+        [{ platoId: 'a', cantidad: 1, nota: '' }],
+        [{ ...conStock[0], stockCantidad: 0 }],
+        '',
+        '',
+      ),
+    ).toThrow(/Stock insuficiente/);
+  });
+
+  it('editar no chequea stock en líneas nuevas: manda la diferencia neta', () => {
+    const p = editarPedido(
+      'cocina',
+      [
+        {
+          id: 'i1',
+          platoId: 'a',
+          nombrePlato: 'Pepito',
+          moneda: 'usd',
+          precio: 6.5,
+          precioUsd: 6.5,
+          precioBs: null,
+          cantidad: 2,
+        },
+      ],
+      [
+        { itemId: 'i1', platoId: 'a', cantidad: 1, nota: '' },
+        { platoId: 'a', cantidad: 2, nota: '' },
+      ],
+      [{ ...conStock[0], stockCantidad: 0 }],
+      'Ana',
+      '',
+    );
+    expect(p.items).toHaveLength(2);
   });
 });

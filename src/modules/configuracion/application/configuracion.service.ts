@@ -1,11 +1,21 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../../../config/env.validation';
-import { ForbiddenError } from '../../../shared/domain/errors';
 import {
+  ForbiddenError,
+  InvalidInputError,
+} from '../../../shared/domain/errors';
+import { definidos } from '../../../shared/domain/objects';
+import {
+  carteleraConPerfiles,
   type Cartelera,
   type ConfigNegocio,
+  fundirPerfiles,
+  type GuardarCarteleraInput,
   type InventarioSistema,
+  normalizarPerfiles,
+  PERFILES_TV,
+  type PerfilTvId,
   type ResultadoLimpieza,
   type ResultadoReinicio,
   validarSecciones,
@@ -97,7 +107,29 @@ export class ConfiguracionService {
     return this.repo.cartelera();
   }
 
-  async guardarCartelera(cartelera: Cartelera): Promise<Cartelera> {
+  /**
+   * Guarda la cartelera fundiendo lo recibido sobre lo actual: la raíz de
+   * compatibilidad apunta a tv1, `perfiles` puede traer tv1 y/o tv2 (manda
+   * sobre la raíz si ambos vienen) y lo no enviado conserva su valor.
+   */
+  async guardarCartelera(entrada: GuardarCarteleraInput): Promise<Cartelera> {
+    const actual = await this.repo.cartelera();
+    const perfiles = fundirPerfiles(
+      normalizarPerfiles(actual.perfiles, actual),
+      entrada.perfiles,
+      definidos({
+        plantilla: entrada.plantilla,
+        titulo: entrada.titulo,
+        mostrarPrecios: entrada.mostrarPrecios,
+        incluirPedidosListos: entrada.incluirPedidosListos,
+        segundosPorPantalla: entrada.segundosPorPantalla,
+      }),
+    );
+    const cartelera = carteleraConPerfiles(
+      entrada.tvActiva,
+      perfiles,
+      entrada.secciones,
+    );
     await this.repo.guardarCartelera(
       cartelera,
       validarSecciones(cartelera.secciones),
@@ -105,31 +137,46 @@ export class ConfiguracionService {
     return this.repo.cartelera();
   }
 
-  /** Vista pública de la TV del local (sin login). */
-  async vistaTv(): Promise<VistaTv> {
+  /**
+   * Vista pública de la TV del local (sin login). `perfil` elige la
+   * pantalla (tv1|tv2); sin parámetro, tv1. Las secciones son compartidas;
+   * plantilla/título/precios/pedidos/rotación salen del perfil elegido.
+   */
+  async vistaTv(perfilId?: string): Promise<VistaTv> {
+    if (
+      perfilId !== undefined &&
+      !(PERFILES_TV as readonly string[]).includes(perfilId)
+    )
+      throw new InvalidInputError(
+        `Perfil TV desconocido: ${perfilId} (usa tv1 o tv2)`,
+        { perfil: perfilId },
+      );
+    const id = (perfilId ?? 'tv1') as PerfilTvId;
     const [negocio, cartelera] = await Promise.all([
       this.repo.negocio(),
       this.repo.cartelera(),
     ]);
+    const perfil = normalizarPerfiles(cartelera.perfiles, cartelera).find(
+      (p) => p.id === id,
+    )!;
     if (!cartelera.tvActiva)
-      return { activa: false, nombreNegocio: negocio.nombreNegocio };
+      return { activa: false, nombreNegocio: negocio.nombreNegocio, perfil };
 
     const [secciones, tasa, vivos] = await Promise.all([
       this.repo.seccionesConPlatos(),
-      cartelera.mostrarPrecios
-        ? this.repo.tasaVigente()
-        : Promise.resolve(null),
-      cartelera.incluirPedidosListos
+      perfil.mostrarPrecios ? this.repo.tasaVigente() : Promise.resolve(null),
+      perfil.incluirPedidosListos
         ? this.repo.pedidosVivos()
         : Promise.resolve(null),
     ]);
     return {
       activa: true,
       nombreNegocio: negocio.nombreNegocio,
-      plantilla: cartelera.plantilla,
-      titulo: cartelera.titulo,
-      mostrarPrecios: cartelera.mostrarPrecios,
-      segundosPorPantalla: cartelera.segundosPorPantalla,
+      perfil,
+      plantilla: perfil.plantilla,
+      titulo: perfil.titulo,
+      mostrarPrecios: perfil.mostrarPrecios,
+      segundosPorPantalla: perfil.segundosPorPantalla,
       tasaBcv: tasa,
       secciones,
       pedidos: vivos && {
